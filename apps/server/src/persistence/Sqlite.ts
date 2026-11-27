@@ -9,6 +9,7 @@ import * as SqlError from "effect/sql/SqlError";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 import { hasPendingMigrations, runMigrations } from "./Migrations.ts";
+import { backupIfPendingMigrations } from "./SqlitePreMigrationBackup.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
@@ -51,7 +52,10 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
   });
 
 // CLI commands open the server's database from another process; migrating behind its owner changes the schema it runs on.
-const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* () {
+const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* (
+  dbPath: string,
+  existedBeforeOpen: boolean,
+) {
   // With nothing pending, runMigrations only validates the recorded history and writes nothing.
   if (!(yield* hasPendingMigrations())) return yield* runMigrations();
   const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
@@ -61,6 +65,7 @@ const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")
         Effect.fail(new ServerOwnsDatabaseError({ stateDir })),
     }),
   );
+  yield* backupIfPendingMigrations({ dbPath, existedBeforeOpen });
   yield* runMigrations();
 }, Effect.scoped);
 
@@ -100,14 +105,17 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
 
 const layerSetup = makeLayerSetup(runMigrations());
 
-const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<never, E, R>) =>
+const makeLayerFromPath = <E, R>(
+  makeSetup: (dbPath: string, existedBeforeOpen: boolean) => Layer.Layer<never, E, R>,
+) =>
   Effect.fn("makeSqlitePersistenceLive")(function* (dbPath: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     yield* fs.makeDirectory(path.dirname(dbPath), { recursive: true });
+    const existedBeforeOpen = yield* fs.exists(dbPath);
 
     return Layer.provideMerge(
-      makeSetup(dbPath),
+      makeSetup(dbPath, existedBeforeOpen),
       NodeSqliteClient.layer({
         filename: dbPath,
         readerWorker: true,
@@ -132,7 +140,14 @@ const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<neve
     );
   }, Layer.unwrap);
 
-export const layerFromPath = makeLayerFromPath(() => layerSetup);
+export const layerFromPath = makeLayerFromPath((dbPath, existedBeforeOpen) =>
+  makeLayerSetup(
+    Effect.gen(function* () {
+      yield* backupIfPendingMigrations({ dbPath, existedBeforeOpen });
+      yield* runMigrations();
+    }),
+  ),
+);
 
 export const layerMemory = Layer.provideMerge(
   layerSetup,
@@ -154,5 +169,7 @@ export const layerConfig = makeLayerConfig(layerFromPath);
 
 /** For CLI commands: pending migrations run only while no server owns the T3 home. */
 export const layerCliConfig = makeLayerConfig(
-  makeLayerFromPath(() => makeLayerSetup(runMigrationsAsOwner())),
+  makeLayerFromPath((dbPath, existedBeforeOpen) =>
+    makeLayerSetup(runMigrationsAsOwner(dbPath, existedBeforeOpen)),
+  ),
 );
