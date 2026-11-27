@@ -191,19 +191,67 @@ describe("DesktopClerk", () => {
   });
 
   it("blocks Windows OS default protocol registration for t3code schemes while preserving other schemes", () => {
-    const nativeRegister = vi.fn((_protocol: string) => true);
+    const nativeRegister = vi.fn((_protocol: string, _execPath?: string, _args?: string[]) => true);
     const fakeApp = { setAsDefaultProtocolClient: nativeRegister };
 
     const result = DesktopClerk.withWindowsProtocolRegistrationGuard("win32", fakeApp, () => {
       assert.isFalse(fakeApp.setAsDefaultProtocolClient("t3code"));
       assert.isFalse(fakeApp.setAsDefaultProtocolClient("t3code-dev"));
       assert.isTrue(fakeApp.setAsDefaultProtocolClient("qingzhou"));
+      assert.isTrue(fakeApp.setAsDefaultProtocolClient("qingzhou", "D:\\Apps\\Qingzhou.exe"));
+      assert.isTrue(
+        fakeApp.setAsDefaultProtocolClient("qingzhou", "D:\\Apps\\Qingzhou.exe", ["--open"]),
+      );
       return "ok";
     });
 
     assert.equal(result, "ok");
-    assert.deepEqual(nativeRegister.mock.calls, [["qingzhou"]]);
+    assert.deepEqual(nativeRegister.mock.calls, [
+      ["qingzhou"],
+      ["qingzhou", "D:\\Apps\\Qingzhou.exe"],
+      ["qingzhou", "D:\\Apps\\Qingzhou.exe", ["--open"]],
+    ]);
     assert.strictEqual(fakeApp.setAsDefaultProtocolClient, nativeRegister);
+  });
+
+  it("restores setAsDefaultProtocolClient when guarded callback throws", () => {
+    const ownNative = vi.fn((_protocol: string) => true);
+    const ownApp = { setAsDefaultProtocolClient: ownNative };
+    assert.throws(() => {
+      DesktopClerk.withWindowsProtocolRegistrationGuard("win32", ownApp, () => {
+        assert.notStrictEqual(ownApp.setAsDefaultProtocolClient, ownNative);
+        throw new Error("boom");
+      });
+    }, "boom");
+    assert.strictEqual(ownApp.setAsDefaultProtocolClient, ownNative);
+    assert.isTrue(Object.prototype.hasOwnProperty.call(ownApp, "setAsDefaultProtocolClient"));
+
+    const protoNative = vi.fn((_protocol: string) => true);
+    const protoApp = Object.create({ setAsDefaultProtocolClient: protoNative }) as {
+      setAsDefaultProtocolClient: typeof protoNative;
+    };
+    assert.throws(() => {
+      DesktopClerk.withWindowsProtocolRegistrationGuard("win32", protoApp, () => {
+        assert.isTrue(Object.prototype.hasOwnProperty.call(protoApp, "setAsDefaultProtocolClient"));
+        throw new Error("proto-boom");
+      });
+    }, "proto-boom");
+    assert.isFalse(Object.prototype.hasOwnProperty.call(protoApp, "setAsDefaultProtocolClient"));
+    assert.strictEqual(protoApp.setAsDefaultProtocolClient, protoNative);
+  });
+
+  it("does not intercept t3code protocol registration or replace method on non-Windows platforms", () => {
+    const nativeRegister = vi.fn((_protocol: string) => true);
+    const fakeApp = { setAsDefaultProtocolClient: nativeRegister };
+
+    const result = DesktopClerk.withWindowsProtocolRegistrationGuard("darwin", fakeApp, () => {
+      assert.strictEqual(fakeApp.setAsDefaultProtocolClient, nativeRegister);
+      assert.isTrue(fakeApp.setAsDefaultProtocolClient("t3code"));
+      return "darwin-ok";
+    });
+
+    assert.equal(result, "darwin-ok");
+    assert.deepEqual(nativeRegister.mock.calls, [["t3code"]]);
   });
 
   it.effect.each(["before configure", "after configure"] as const)(

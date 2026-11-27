@@ -105,6 +105,7 @@ export function withWindowsProtocolRegistrationGuard<T>(
     return run();
   }
 
+  const hadOwnProperty = Object.prototype.hasOwnProperty.call(app, "setAsDefaultProtocolClient");
   const original = app.setAsDefaultProtocolClient;
   app.setAsDefaultProtocolClient = function (
     protocol: string,
@@ -114,15 +115,23 @@ export function withWindowsProtocolRegistrationGuard<T>(
     if (BLOCKED_WINDOWS_DEFAULT_PROTOCOLS.has(protocol.toLowerCase())) {
       return false;
     }
-    return execPath === undefined
-      ? original.call(this, protocol)
-      : original.call(this, protocol, execPath, args);
+    if (execPath === undefined) {
+      return original.call(this, protocol);
+    }
+    if (args === undefined) {
+      return original.call(this, protocol, execPath);
+    }
+    return original.call(this, protocol, execPath, args);
   };
 
   try {
     return run();
   } finally {
-    app.setAsDefaultProtocolClient = original;
+    if (hadOwnProperty) {
+      app.setAsDefaultProtocolClient = original;
+    } else {
+      delete (app as Partial<ProtocolRegistrationApp>).setAsDefaultProtocolClient;
+    }
   }
 }
 

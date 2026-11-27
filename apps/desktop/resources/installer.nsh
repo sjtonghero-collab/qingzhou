@@ -6,39 +6,53 @@
   ${StrRep}
   !define T3StrRep '${StrRep}'
   Var t3AppWasRunning
-  Var qingzhouSeededInstallLocation
+  !ifndef ONE_CLICK
+    !ifndef INSTALL_MODE_PER_ALL_USERS
+      !define MUI_PAGE_CUSTOMFUNCTION_LEAVE qingzhouAfterInstallModeLeave
+    !endif
+  !endif
 !endif
 
-!macro preInit
+!macro qingzhouApplyDefaultInstallDir
   !ifndef BUILD_UNINSTALLER
-    StrCpy $qingzhouSeededInstallLocation 0
-    ${If} ${FileExists} "D:\*.*"
-      Push $0
-      Push $1
-      SetRegView 64
-      ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
-      ReadRegStr $1 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
-      ${If} $0 == ""
-      ${AndIf} $1 == ""
-        StrCpy $INSTDIR "D:\Apps\Qingzhou"
-        WriteRegExpandStr HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation "D:\Apps\Qingzhou"
-        StrCpy $qingzhouSeededInstallLocation 1
-      ${EndIf}
-      Pop $1
-      Pop $0
-    ${EndIf}
+    !ifndef ONE_CLICK
+      !ifndef INSTALL_MODE_PER_ALL_USERS
+        ${If} $installMode == "CurrentUser"
+        ${AndIf} $hasPerUserInstallation == "0"
+        ${AndIf} $hasPerMachineInstallation == "0"
+          Push $R0
+          !insertmacro GetDParameter $R0
+          ${If} $R0 == ""
+            Push $0
+            # DRIVE_FIXED (3): default to D:\Apps\Qingzhou only when a fixed D: drive exists.
+            System::Call 'kernel32::GetDriveType(t "D:\")i.r0'
+            ${If} $0 == 3
+              StrCpy $INSTDIR "D:\Apps\Qingzhou"
+            ${EndIf}
+            Pop $0
+          ${EndIf}
+          Pop $R0
+        ${EndIf}
+      !endif
+    !endif
   !endif
 !macroend
 
-!ifndef BUILD_UNINSTALLER
-  Function .onUserAbort
-    ${If} $qingzhouSeededInstallLocation == 1
-      SetRegView 64
-      DeleteRegValue HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
-      DeleteRegKey /ifempty HKCU "${INSTALL_REGISTRY_KEY}"
-    ${EndIf}
-  FunctionEnd
-!endif
+!macro customHeader
+  !ifndef BUILD_UNINSTALLER
+    !ifndef ONE_CLICK
+      !ifndef INSTALL_MODE_PER_ALL_USERS
+        Function qingzhouAfterInstallModeLeave
+          !insertmacro qingzhouApplyDefaultInstallDir
+        FunctionEnd
+      !endif
+    !endif
+  !endif
+!macroend
+
+!macro customInit
+  !insertmacro qingzhouApplyDefaultInstallDir
+!macroend
 
 !macro customAppRunningMessages
   !ifndef BUILD_UNINSTALLER

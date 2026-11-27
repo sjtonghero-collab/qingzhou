@@ -622,8 +622,13 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const installerNsh = yield* fs.readFileString(
           path.join(repoRoot, "apps/desktop/resources/installer.nsh"),
         );
-        assert.include(installerNsh, "!macro preInit");
+        assert.notInclude(installerNsh, "WriteRegExpandStr");
+        assert.notInclude(installerNsh, "Function .onUserAbort");
+        assert.include(installerNsh, "GetDriveType");
         assert.include(installerNsh, "D:\\Apps\\Qingzhou");
+        assert.include(installerNsh, "!macro customInit");
+        assert.include(installerNsh, "!macro customHeader");
+        assert.include(installerNsh, "qingzhouAfterInstallModeLeave");
         assert.include(installerNsh, "Qingzhou");
       }).pipe(
         Effect.provide(
