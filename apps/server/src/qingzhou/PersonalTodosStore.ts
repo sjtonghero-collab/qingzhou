@@ -94,12 +94,20 @@ export const make = Effect.fn("PersonalTodosStore.make")(function* (stateDir: st
     const backupPath = alreadyExists ? `${baseBackupPath}.${randomHex(3)}` : baseBackupPath;
 
     yield* fs.rename(filePath, backupPath).pipe(
-      Effect.catch((renameError) =>
+      Effect.tapError((renameError) =>
         Effect.logWarning("Failed to rename corrupted personal-todos.json for backup", {
           filePath,
           backupPath,
           renameError,
         }),
+      ),
+      Effect.mapError(
+        (cause) =>
+          new PersonalTodosStoreError({
+            operation: "read",
+            path: filePath,
+            cause,
+          }),
       ),
     );
     yield* Effect.logWarning(

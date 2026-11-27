@@ -22,6 +22,7 @@ let hasLoaded = false;
 let inFlightLoad: Promise<boolean> | null = null;
 let saveChain: Promise<void> = Promise.resolve();
 let pendingMutationCount = 0;
+let mutationVersion = 0;
 let generation = 0;
 const listeners = new Set<() => void>();
 let removeVisibilityListener: (() => void) | null = null;
@@ -131,13 +132,14 @@ function ensurePersonalTodosLoaded(options?: { readonly force?: boolean }): Prom
   }
 
   const gen = generation;
+  const loadMutationVersion = mutationVersion;
   if (!hasLoaded) {
     setState({ ...state, status: "loading", error: null });
   }
 
   const loadPromise = fetchTodosFromServer()
     .then((todos) => {
-      if (gen !== generation) return false;
+      if (gen !== generation || mutationVersion !== loadMutationVersion) return false;
       confirmedTodos = todos;
       hasLoaded = true;
       if (pendingMutationCount === 0) {
@@ -146,7 +148,7 @@ function ensurePersonalTodosLoaded(options?: { readonly force?: boolean }): Prom
       return true;
     })
     .catch(() => {
-      if (gen !== generation) return false;
+      if (gen !== generation || mutationVersion !== loadMutationVersion) return false;
       if (!hasLoaded) {
         setState({ ...state, status: "error", error: "load" });
       }
@@ -162,6 +164,10 @@ function ensurePersonalTodosLoaded(options?: { readonly force?: boolean }): Prom
   return loadPromise;
 }
 
+export function refreshPersonalTodos(): Promise<boolean> {
+  return ensurePersonalTodosLoaded({ force: true });
+}
+
 export async function mutatePersonalTodos(
   updater: (current: readonly PersonalTodo[]) => readonly PersonalTodo[],
 ): Promise<boolean> {
@@ -174,6 +180,7 @@ export async function mutatePersonalTodos(
   }
 
   pendingMutationCount += 1;
+  mutationVersion += 1;
   const optimistic = updater(state.todos);
   setState({ todos: optimistic, status: "ready", error: null });
 
@@ -207,7 +214,7 @@ export async function mutatePersonalTodos(
 function attachVisibilityRefresh() {
   if (removeVisibilityListener || typeof document === "undefined") return;
   const onVisibilityChange = () => {
-    if (document.visibilityState === "visible" && pendingMutationCount === 0 && hasLoaded) {
+    if (document.visibilityState === "visible" && pendingMutationCount === 0) {
       void ensurePersonalTodosLoaded({ force: true });
     }
   };
@@ -248,6 +255,7 @@ export function __resetPersonalTodosStoreForTests(): void {
   inFlightLoad = null;
   saveChain = Promise.resolve();
   pendingMutationCount = 0;
+  mutationVersion = 0;
   if (removeVisibilityListener) {
     removeVisibilityListener();
   }

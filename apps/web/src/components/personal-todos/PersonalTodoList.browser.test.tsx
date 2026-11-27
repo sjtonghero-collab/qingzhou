@@ -4,12 +4,23 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { PersonalTodoList } from "./PersonalTodoList";
 import { type PersonalTodo } from "./personalTodos";
-import { __resetPersonalTodosStoreForTests } from "./personalTodosStore";
+import { __resetPersonalTodosStoreForTests, refreshPersonalTodos } from "./personalTodosStore";
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
 
 function installTodosApiMock(initialTodos: PersonalTodo[] = []) {
   __resetPersonalTodosStoreForTests();
   let serverTodos: PersonalTodo[] = initialTodos.map((todo) => ({ ...todo }));
+  let remainingGetFailures = 0;
   let failNextPut = false;
+  let deferredNextGet: ReturnType<typeof createDeferred<Response>> | null = null;
+  let deferredNextPut: ReturnType<typeof createDeferred<void>> | null = null;
   const requests: Array<{ method: string; url: string; body?: unknown }> = [];
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -23,6 +34,15 @@ function installTodosApiMock(initialTodos: PersonalTodo[] = []) {
 
     if (method === "GET") {
       requests.push({ method, url });
+      if (deferredNextGet) {
+        const pending = deferredNextGet;
+        deferredNextGet = null;
+        return pending.promise;
+      }
+      if (remainingGetFailures > 0) {
+        remainingGetFailures -= 1;
+        return new Response("Internal Server Error", { status: 500 });
+      }
       return Response.json({ todos: serverTodos });
     }
 
@@ -31,6 +51,11 @@ function installTodosApiMock(initialTodos: PersonalTodo[] = []) {
         ? (JSON.parse(String(init.body)) as { todos: PersonalTodo[] })
         : null;
       requests.push({ method, url, body: parsed });
+      if (deferredNextPut) {
+        const pending = deferredNextPut;
+        deferredNextPut = null;
+        await pending.promise;
+      }
       if (failNextPut) {
         failNextPut = false;
         return new Response("Internal Server Error", { status: 500 });
@@ -48,8 +73,19 @@ function installTodosApiMock(initialTodos: PersonalTodo[] = []) {
     fetchMock,
     requests,
     getServerTodos: () => serverTodos,
+    failNextGets: (count = 1) => {
+      remainingGetFailures = count;
+    },
     failNextPutOnce: () => {
       failNextPut = true;
+    },
+    deferNextGet: () => {
+      deferredNextGet = createDeferred<Response>();
+      return deferredNextGet;
+    },
+    deferNextPut: () => {
+      deferredNextPut = createDeferred<void>();
+      return deferredNextPut;
     },
     [Symbol.dispose]() {
       __resetPersonalTodosStoreForTests();
@@ -311,4 +347,109 @@ it("saves an assistant response as a to-do without overwriting existing server t
     completed: false,
   });
   expect(api.getServerTodos()[1]?.id).toBe("existing-1");
+});
+
+it("ignores a stale GET response that resolves after a newer PUT completes", async () => {
+  const initialTodo: PersonalTodo = {
+    id: "seed-stale",
+    title: "Initial server task",
+    projectKey: "local:ledger",
+    projectName: "Ledger",
+    threadUrl: null,
+    completed: false,
+  };
+  using api = installTodosApiMock([initialTodo]);
+
+  await using screen = await render(
+    <PersonalTodoList inline project={{ key: "local:ledger", name: "Ledger" }} />,
+  );
+  await expect.element(screen.getByRole("checkbox", { name: "Initial server task" })).toBeVisible();
+
+  const staleGet = api.deferNextGet();
+  const refreshPromise = refreshPersonalTodos();
+
+  await screen.getByRole("textbox", { name: "To-do title" }).fill("Saved during refresh");
+  await screen.getByRole("button", { name: "Add to-do", exact: true }).click();
+  await expect
+    .element(screen.getByRole("checkbox", { name: "Saved during refresh" }))
+    .toBeVisible();
+  await vi.waitFor(() => {
+    expect(api.getServerTodos().map((todo) => todo.title)).toEqual([
+      "Saved during refresh",
+      "Initial server task",
+    ]);
+  });
+
+  staleGet.resolve(Response.json({ todos: [initialTodo] }));
+  expect(await refreshPromise).toBe(false);
+
+  await expect
+    .element(screen.getByRole("checkbox", { name: "Saved during refresh" }))
+    .toBeVisible();
+  await expect.element(screen.getByRole("checkbox", { name: "Initial server task" })).toBeVisible();
+});
+
+it("blocks PUT when initial GET fails and recovers on reopening the popover", async () => {
+  using api = installTodosApiMock([
+    {
+      id: "recovered-1",
+      title: "Recovered from server",
+      projectKey: "local:ledger",
+      projectName: "Ledger",
+      threadUrl: null,
+      completed: false,
+    },
+  ]);
+  api.failNextGets(2);
+
+  await using screen = await render(
+    <PersonalTodoList project={{ key: "local:ledger", name: "Ledger" }} />,
+  );
+
+  await screen.getByRole("button", { name: /Project to-dos/ }).click();
+  await expect.element(page.getByRole("alert")).toHaveTextContent("Could not load or save to-dos.");
+  await expect.element(page.getByRole("button", { name: "Add to-do" })).toBeDisabled();
+  expect(api.requests.filter((request) => request.method === "PUT")).toHaveLength(0);
+
+  await userEvent.keyboard("{Escape}");
+  await screen.getByRole("button", { name: /Project to-dos/ }).click();
+  await expect.element(page.getByRole("checkbox", { name: "Recovered from server" })).toBeVisible();
+  await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+
+  await page.getByRole("textbox", { name: "To-do title" }).fill("Added after recovery");
+  await page.getByRole("button", { name: "Add to-do" }).click();
+  await vi.waitFor(() => {
+    expect(api.getServerTodos().map((todo) => todo.title)).toEqual([
+      "Added after recovery",
+      "Recovered from server",
+    ]);
+  });
+});
+
+it("prevents duplicate todos when submitting twice while a PUT is in flight", async () => {
+  using api = installTodosApiMock();
+
+  await using screen = await render(
+    <PersonalTodoList inline project={{ key: "local:ledger", name: "Ledger" }} />,
+  );
+  await expect.element(screen.getByText("No to-dos yet")).toBeVisible();
+
+  const pendingPut = api.deferNextPut();
+  const input = screen.getByRole("textbox", { name: "To-do title" });
+  await input.fill("Submit once only");
+
+  const form = (await input.element()).closest("form")!;
+  form.requestSubmit();
+  form.requestSubmit();
+
+  await vi.waitFor(() => {
+    expect(api.requests.filter((request) => request.method === "PUT")).toHaveLength(1);
+  });
+  pendingPut.resolve();
+
+  await vi.waitFor(() => {
+    expect(api.getServerTodos()).toHaveLength(1);
+  });
+  expect(api.getServerTodos()[0]?.title).toBe("Submit once only");
+  expect(api.requests.filter((request) => request.method === "PUT")).toHaveLength(1);
 });

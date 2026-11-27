@@ -1,9 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 
 import * as ServerConfig from "../config.ts";
 import * as PersonalTodosStore from "./PersonalTodosStore.ts";
@@ -175,4 +177,47 @@ it.effect(
         invalidSchemaContent,
       );
     }).pipe(Effect.provide(makeTestLayer("qingzhou-todos-corrupt-schema-"))),
+);
+
+it.effect("fails read instead of returning empty list when backing up a corrupted file fails", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const realFs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+
+    const filePath = path.join(config.stateDir, "personal-todos.json");
+    const brokenContent = "{corrupt-and-locked";
+    yield* realFs.writeFileString(filePath, brokenContent);
+
+    const failingRenameFs = FileSystem.FileSystem.of({
+      ...realFs,
+      rename: (oldPath, newPath) =>
+        Effect.fail(
+          PlatformError.systemError({
+            _tag: "PermissionDenied",
+            module: "FileSystem",
+            method: "rename",
+            pathOrDescriptor: `${oldPath} -> ${newPath}`,
+            description: "Simulated EACCES while backing up corrupted todos file",
+          }),
+        ),
+    });
+
+    const store = yield* PersonalTodosStore.make(config.stateDir).pipe(
+      Effect.provideService(FileSystem.FileSystem, failingRenameFs),
+    );
+
+    const exit = yield* Effect.exit(store.read);
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      const failure = exit.cause.reasons[0];
+      expect(failure?._tag).toBe("Fail");
+      if (failure?._tag === "Fail") {
+        expect(failure.error).toBeInstanceOf(PersonalTodosStore.PersonalTodosStoreError);
+        expect(failure.error.operation).toBe("read");
+      }
+    }
+    expect(yield* realFs.exists(filePath)).toBe(true);
+    expect(yield* realFs.readFileString(filePath)).toBe(brokenContent);
+  }).pipe(Effect.provide(makeTestLayer("qingzhou-todos-corrupt-rename-fail-"))),
 );

@@ -1,7 +1,7 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { cn, randomUUID } from "~/lib/utils";
 import { useGT, T } from "gt-react";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -27,6 +27,7 @@ import {
   getEmptyPersonalTodosSnapshot,
   getPersonalTodosSnapshot,
   mutatePersonalTodos,
+  refreshPersonalTodos,
   subscribePersonalTodos,
 } from "./personalTodosStore";
 
@@ -65,6 +66,10 @@ export function PersonalTodoList({
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [localSaveFailed, setLocalSaveFailed] = useState(false);
+  const [submittingTodo, setSubmittingTodo] = useState(false);
+  const [submittingSubtask, setSubmittingSubtask] = useState(false);
+  const submittingTodoRef = useRef(false);
+  const submittingSubtaskRef = useRef(false);
 
   const visibleTodos = listTodos(snapshot.todos, project?.key ?? null);
   const readFailed = !source && snapshot.error === "load";
@@ -242,7 +247,9 @@ export function PersonalTodoList({
         className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!title.trim()) return;
+          if (submittingTodoRef.current || !title.trim()) return;
+          submittingTodoRef.current = true;
+          setSubmittingTodo(true);
           const threadUrl = normalizeTodoThreadUrl(
             source?.href ?? (linkCurrentThread ? currentPathname : null),
           );
@@ -253,12 +260,17 @@ export function PersonalTodoList({
             project?.name ?? null,
             threadUrl,
           );
-          void update((current) => [todo, ...current]).then((ok) => {
-            if (ok) {
-              setTitle(source?.title ?? "");
-              if (source) setOpen(false);
-            }
-          });
+          void update((current) => [todo, ...current])
+            .then((ok) => {
+              if (ok) {
+                setTitle(source?.title ?? "");
+                if (source) setOpen(false);
+              }
+            })
+            .finally(() => {
+              submittingTodoRef.current = false;
+              setSubmittingTodo(false);
+            });
         }}
       >
         <InputGroup>
@@ -277,7 +289,7 @@ export function PersonalTodoList({
               variant="ghost-muted"
               aria-label={gt("Add to-do")}
               title={gt("Add to-do")}
-              disabled={readFailed || !title.trim()}
+              disabled={readFailed || submittingTodo || !title.trim()}
             >
               <PlusIcon aria-hidden="true" />
             </Button>
@@ -286,7 +298,19 @@ export function PersonalTodoList({
       </form>
       {saveFailed || readFailed ? (
         <p role="alert">
-          <T>Could not load or save to-dos.</T>
+          {readFailed ? (
+            <button
+              type="button"
+              className="cursor-pointer text-left hover:underline"
+              onClick={() => {
+                void refreshPersonalTodos();
+              }}
+            >
+              <T>Could not load or save to-dos.</T>
+            </button>
+          ) : (
+            <T>Could not load or save to-dos.</T>
+          )}
         </p>
       ) : null}
       {!source && visibleTodos.length === 0 && !readFailed ? (
@@ -304,7 +328,9 @@ export function PersonalTodoList({
                   className="mx-2 mb-1 ml-6"
                   onSubmit={(event) => {
                     event.preventDefault();
-                    if (!subtaskTitle.trim()) return;
+                    if (submittingSubtaskRef.current || !subtaskTitle.trim()) return;
+                    submittingSubtaskRef.current = true;
+                    setSubmittingSubtask(true);
                     const child = {
                       ...addTodo(
                         randomUUID(),
@@ -315,12 +341,17 @@ export function PersonalTodoList({
                       ),
                       parentId: todo.id,
                     };
-                    void update((current) => [...current, child]).then((ok) => {
-                      if (ok) {
-                        setSubtaskParentId(null);
-                        setSubtaskTitle("");
-                      }
-                    });
+                    void update((current) => [...current, child])
+                      .then((ok) => {
+                        if (ok) {
+                          setSubtaskParentId(null);
+                          setSubtaskTitle("");
+                        }
+                      })
+                      .finally(() => {
+                        submittingSubtaskRef.current = false;
+                        setSubmittingSubtask(false);
+                      });
                   }}
                 >
                   <InputGroup>
@@ -338,7 +369,7 @@ export function PersonalTodoList({
                         variant="ghost-muted"
                         type="submit"
                         aria-label={gt("Add subtask")}
-                        disabled={!subtaskTitle.trim()}
+                        disabled={submittingSubtask || !subtaskTitle.trim()}
                       >
                         <PlusIcon aria-hidden="true" />
                       </Button>
@@ -372,7 +403,15 @@ export function PersonalTodoList({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (nextOpen && !source && snapshot.error === "load") {
+          void refreshPersonalTodos();
+        }
+      }}
+    >
       {source ? (
         <PopoverTrigger
           aria-label={dialogTitle}
