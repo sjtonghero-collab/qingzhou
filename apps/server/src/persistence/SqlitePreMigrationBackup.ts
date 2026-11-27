@@ -6,12 +6,15 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { hasPendingMigrations, migrationManifest } from "./Migrations.ts";
 
 const DEFAULT_MAX_BACKUPS = 5;
 const BACKUP_DIR_NAME = "backups";
 const BACKUP_FILE_PATTERN = /^statev2-before-m\d+-.*\.sqlite$/;
+const PARSED_BACKUP_FILE_PATTERN =
+  /^statev2-before-m(\d+)-(\d{8}T\d{9}Z)(?:-(\d+|[0-9a-f]+))?\.sqlite$/;
 const TEMP_FILE_PATTERN = /^\.tmp-(?:(\d+)-)?.*\.sqlite(?:-(?:wal|shm|journal))?$/;
 const LATEST_MIGRATION_ID = Math.max(...migrationManifest.map(([id]) => id));
 
@@ -29,6 +32,7 @@ export type BackupSkipReason =
   | "empty-path"
   | "in-memory"
   | "source-missing"
+  | "source-empty"
   | "no-pending-migrations"
   | "failed";
 
@@ -106,6 +110,54 @@ const emitDefaultWarning = (message: string, details?: Readonly<Record<string, u
   console.warn(...(details !== undefined ? [message, details] : [message]));
 };
 
+interface BackupEntrySortKey {
+  readonly entry: string;
+  readonly sortEpochMs: number;
+  readonly suffixOrder: number;
+  readonly mtimeMs: number;
+}
+
+const parseBackupTimestampMs = (timestamp: string): number | null => {
+  const iso = `${timestamp.slice(0, 4)}-${timestamp.slice(4, 6)}-${timestamp.slice(6, 8)}T${timestamp.slice(9, 11)}:${timestamp.slice(11, 13)}:${timestamp.slice(13, 15)}.${timestamp.slice(15, 18)}Z`;
+  const parsed = DateTime.make(iso);
+  return Option.isSome(parsed) ? DateTime.toEpochMillis(parsed.value) : null;
+};
+
+const readBackupMtimeMs = (backupDir: string, entry: string): number => {
+  try {
+    return NodeFS.statSync(NodePath.join(backupDir, entry)).mtimeMs;
+  } catch {
+    return 0;
+  }
+};
+
+const buildBackupSortKey = (backupDir: string, entry: string): BackupEntrySortKey => {
+  const mtimeMs = readBackupMtimeMs(backupDir, entry);
+  const match = PARSED_BACKUP_FILE_PATTERN.exec(entry);
+  if (match === null) {
+    return { entry, sortEpochMs: mtimeMs, suffixOrder: -1, mtimeMs };
+  }
+  const timestampMs = match[2] !== undefined ? parseBackupTimestampMs(match[2]) : null;
+  if (timestampMs === null) {
+    return { entry, sortEpochMs: mtimeMs, suffixOrder: -1, mtimeMs };
+  }
+  const rawSuffix = match[3];
+  const suffixOrder =
+    rawSuffix === undefined
+      ? 0
+      : /^\d+$/.test(rawSuffix)
+        ? Number(rawSuffix)
+        : Number.POSITIVE_INFINITY;
+  return { entry, sortEpochMs: timestampMs, suffixOrder, mtimeMs };
+};
+
+const compareBackupEntriesDescending = (a: BackupEntrySortKey, b: BackupEntrySortKey): number => {
+  if (a.sortEpochMs !== b.sortEpochMs) return b.sortEpochMs - a.sortEpochMs;
+  if (a.suffixOrder !== b.suffixOrder) return b.suffixOrder - a.suffixOrder;
+  if (a.mtimeMs !== b.mtimeMs) return b.mtimeMs - a.mtimeMs;
+  return compareDescending(a.entry, b.entry);
+};
+
 const pruneBackupsAndTempFiles = (
   backupDir: string,
   maxBackups: number,
@@ -127,7 +179,7 @@ const pruneBackupsAndTempFiles = (
     const tempMatch = TEMP_FILE_PATTERN.exec(entry);
     if (tempMatch === null) continue;
     const pid = tempMatch[1] !== undefined ? Number(tempMatch[1]) : undefined;
-    if (pid !== undefined && pid !== process.pid && isProcessAlive(pid)) continue;
+    if (pid !== undefined && isProcessAlive(pid)) continue;
     try {
       NodeFS.rmSync(NodePath.join(backupDir, entry), { force: true });
     } catch (error) {
@@ -141,8 +193,9 @@ const pruneBackupsAndTempFiles = (
 
   const backups = entries
     .filter((entry) => BACKUP_FILE_PATTERN.test(entry))
-    .sort(compareDescending);
-  for (const entry of backups.slice(maxBackups)) {
+    .map((entry) => buildBackupSortKey(backupDir, entry))
+    .sort(compareBackupEntriesDescending);
+  for (const { entry } of backups.slice(maxBackups)) {
     const fullPath = NodePath.join(backupDir, entry);
     try {
       NodeFS.rmSync(fullPath, { force: true });
@@ -208,6 +261,14 @@ export function backupSqliteBeforeMigration(
         backupPath: null,
         prunedPaths: [],
         skippedReason: "source-missing",
+      };
+    }
+    if (sourceStat.size === 0) {
+      return {
+        created: false,
+        backupPath: null,
+        prunedPaths: [],
+        skippedReason: "source-empty",
       };
     }
 

@@ -54,9 +54,10 @@ describe("SqlitePreMigrationBackup", () => {
     );
   });
 
-  it("skips backup without creating backups directory for empty path, :memory:, or missing file", () => {
+  it("skips backup without creating backups directory for empty path, :memory:, missing, or 0-byte file", () => {
     const tempDir = makeTempDir("t3-backup-skip-");
     const missingDbPath = NodePath.join(tempDir, "statev2.sqlite");
+    const zeroByteDbPath = NodePath.join(tempDir, "empty.sqlite");
     const backupsDir = NodePath.join(tempDir, "backups");
 
     try {
@@ -80,11 +81,50 @@ describe("SqlitePreMigrationBackup", () => {
       });
       assert.isFalse(missingResult.created);
       assert.isNull(missingResult.backupPath);
+
+      NodeFS.writeFileSync(zeroByteDbPath, "");
+      const zeroByteResult = backupSqliteBeforeMigration({
+        dbPath: zeroByteDbPath,
+        targetMigrationId: LATEST_MIGRATION_ID,
+      });
+      assert.isFalse(zeroByteResult.created);
+      assert.isNull(zeroByteResult.backupPath);
+      assert.equal(zeroByteResult.skippedReason, "source-empty");
       assert.isFalse(NodeFS.existsSync(backupsDir));
     } finally {
       NodeFS.rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it.effect(
+    "does not create backups directory when opening a brand-new database via layerFromPath",
+    () => {
+      const tempDir = makeTempDir("t3-backup-fresh-");
+      const dbPath = NodePath.join(tempDir, "statev2.sqlite");
+      const backupsDir = NodePath.join(tempDir, "backups");
+
+      return Effect.gen(function* () {
+        yield* Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ readonly maxId: number }>`
+            SELECT MAX(migration_id) AS maxId FROM effect_sql_migrations
+          `;
+          assert.equal(rows[0]?.maxId, LATEST_MIGRATION_ID);
+        }).pipe(
+          Effect.provide(
+            SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer)),
+          ),
+        );
+
+        assert.isTrue(NodeFS.existsSync(dbPath));
+        assert.isFalse(NodeFS.existsSync(backupsDir));
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => NodeFS.rmSync(tempDir, { recursive: true, force: true })),
+        ),
+      );
+    },
+  );
 
   it.effect(
     "creates readable sqlite snapshot with WAL data before running pending migrations",
@@ -217,8 +257,10 @@ describe("SqlitePreMigrationBackup", () => {
         NodeFS.writeFileSync(NodePath.join(backupsDir, name), "old-backup");
       }
       const leftoverTmp = ".tmp-99999999-deadbeef.sqlite";
+      const activeSameProcessTmp = `.tmp-${process.pid}-active01.sqlite`;
       const unrelatedFile = "notes.txt";
       NodeFS.writeFileSync(NodePath.join(backupsDir, leftoverTmp), "partial");
+      NodeFS.writeFileSync(NodePath.join(backupsDir, activeSameProcessTmp), "in-flight");
       NodeFS.writeFileSync(NodePath.join(backupsDir, unrelatedFile), "keep");
 
       const result = backupSqliteBeforeMigration({
@@ -241,12 +283,107 @@ describe("SqlitePreMigrationBackup", () => {
       assert.deepEqual(
         remaining,
         [
+          activeSameProcessTmp,
           unrelatedFile,
           oldNames[2]!,
           oldNames[3]!,
           oldNames[4]!,
           oldNames[5]!,
           "statev2-before-m119-20261127T010000000Z.sqlite",
+        ].sort(),
+      );
+    } finally {
+      NodeFS.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("prunes by UTC timestamp across 2-digit/3-digit migration ids and orders same-ms numeric suffixes numerically", () => {
+    const tempDir = makeTempDir("t3-backup-prune-order-");
+    const dbPath = NodePath.join(tempDir, "statev2.sqlite");
+    const backupsDir = NodePath.join(tempDir, "backups");
+
+    try {
+      const db = new NodeSqlite.DatabaseSync(dbPath);
+      try {
+        db.exec("CREATE TABLE items(id INTEGER PRIMARY KEY); INSERT INTO items VALUES (1);");
+      } finally {
+        db.close();
+      }
+
+      // Case 1: m95..m99 (older timestamps) + newly created m120 (newer timestamp).
+      // ASCII sorting would put "m99" ahead of "m120" and prune the brand-new m120 snapshot.
+      NodeFS.mkdirSync(backupsDir, { recursive: true });
+      const twoDigitNames = [
+        "statev2-before-m95-20261120T010000000Z.sqlite",
+        "statev2-before-m96-20261121T010000000Z.sqlite",
+        "statev2-before-m97-20261122T010000000Z.sqlite",
+        "statev2-before-m98-20261123T010000000Z.sqlite",
+        "statev2-before-m99-20261124T010000000Z.sqlite",
+      ];
+      for (const name of twoDigitNames) {
+        NodeFS.writeFileSync(NodePath.join(backupsDir, name), "older");
+      }
+
+      const m120Result = backupSqliteBeforeMigration({
+        dbPath,
+        targetMigrationId: 120,
+        now: () => DateTime.toDateUtc(DateTime.makeUnsafe("2026-11-28T01:00:00.000Z")),
+      });
+
+      assert.isTrue(m120Result.created);
+      assert.equal(
+        NodePath.basename(m120Result.backupPath!),
+        "statev2-before-m120-20261128T010000000Z.sqlite",
+      );
+      assert.deepEqual(
+        m120Result.prunedPaths.map((filePath) => NodePath.basename(filePath)),
+        [twoDigitNames[0]!],
+      );
+      assert.deepEqual(
+        NodeFS.readdirSync(backupsDir).sort(),
+        [
+          twoDigitNames[1]!,
+          twoDigitNames[2]!,
+          twoDigitNames[3]!,
+          twoDigitNames[4]!,
+          "statev2-before-m120-20261128T010000000Z.sqlite",
+        ].sort(),
+      );
+
+      // Case 2: Same-millisecond numeric suffixes must sort numerically (10 > 2 > 1 > unsuffixed).
+      NodeFS.rmSync(backupsDir, { recursive: true, force: true });
+      NodeFS.mkdirSync(backupsDir, { recursive: true });
+      const sameMsPrefix = "statev2-before-m120-20261128T020000000Z";
+      const existingSameMs = [
+        `${sameMsPrefix}.sqlite`,
+        `${sameMsPrefix}-1.sqlite`,
+        `${sameMsPrefix}-2.sqlite`,
+        `${sameMsPrefix}-10.sqlite`,
+      ];
+      for (const name of existingSameMs) {
+        NodeFS.writeFileSync(NodePath.join(backupsDir, name), "same-ms");
+      }
+
+      // Next available suffix is -3; keeping maxBackups=3 must retain -10, -3, -2 and prune unsuffixed and -1.
+      const sameMsResult = backupSqliteBeforeMigration({
+        dbPath,
+        targetMigrationId: 120,
+        maxBackups: 3,
+        now: () => DateTime.toDateUtc(DateTime.makeUnsafe("2026-11-28T02:00:00.000Z")),
+      });
+
+      assert.isTrue(sameMsResult.created);
+      assert.equal(NodePath.basename(sameMsResult.backupPath!), `${sameMsPrefix}-3.sqlite`);
+      assert.deepEqual(
+        sameMsResult.prunedPaths.map((filePath) => NodePath.basename(filePath)).sort(),
+        [`${sameMsPrefix}.sqlite`, `${sameMsPrefix}-1.sqlite`].sort(),
+      );
+      assert.deepEqual(
+        NodeFS.readdirSync(backupsDir).sort(),
+        [
+          `${sameMsPrefix}-10.sqlite`,
+          `${sameMsPrefix}-2.sqlite`,
+          `${sameMsPrefix}-3.sqlite`,
         ].sort(),
       );
     } finally {
