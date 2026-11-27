@@ -1,3 +1,7 @@
+import { useRouter } from "@tanstack/react-router";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { assistantCitationRoute } from "~/lib/assistantCitationNavigation";
+import { PersonalTodoList } from "../personal-todos/PersonalTodoList";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
@@ -13,7 +17,12 @@ import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
-import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
+import {
+  readResponseSubagents,
+  useAssistantMessageText,
+  useProject,
+  useQuietThreadShell,
+} from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
@@ -235,6 +244,9 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {!message.streaming && message.text.trim() ? (
+        <AssistantTodoButton key={message.id} message={message} />
+      ) : null}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -244,6 +256,32 @@ function AssistantMessageMeta({
         </SharedTooltipTrigger>
       )}
     </div>
+  );
+}
+
+function AssistantTodoButton({ message }: { message: ChatMessage }) {
+  const { threadRef } = use(TimelineRowCtx);
+  const router = useRouter();
+  const thread = useQuietThreadShell(threadRef);
+  const project = useProject(
+    threadRef && thread?.projectId
+      ? scopeProjectRef(threadRef.environmentId, thread.projectId)
+      : null,
+  );
+  if (!threadRef || !project) return null;
+
+  const opening = captureAssistantMessageOpening(null, message.text);
+  const title = message.text.trim().split(/\r?\n/, 1)[0]?.trim().slice(0, 300);
+  if (!opening || !title) return null;
+
+  const href = router.buildLocation(
+    assistantCitationRoute({ version: 1, ...threadRef, messageId: message.id, ...opening }, thread),
+  ).href;
+  return (
+    <PersonalTodoList
+      project={{ key: `${project.environmentId}:${project.workspaceRoot}`, name: project.title }}
+      source={{ title, href }}
+    />
   );
 }
 

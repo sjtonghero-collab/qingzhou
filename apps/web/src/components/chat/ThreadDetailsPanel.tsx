@@ -23,6 +23,7 @@ import { T, useGT } from "gt-react";
 import { useState, type ComponentProps } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
+import { PersonalTodoList } from "../personal-todos/PersonalTodoList";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
@@ -325,6 +326,26 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   showLineage={visible.lineage}
                   showSideChats={visible.sideChats}
                 />
+              ) : null}
+
+              {project && density !== "essential" ? (
+                <ThreadDetailsSection
+                  headingId="thread-details-project-todos"
+                  title={gt("Project to-dos")}
+                  showHeading={false}
+                >
+                  <div>
+                    <PersonalTodoList
+                      key={`${project.environmentId}:${project.workspaceRoot}`}
+                      project={{
+                        key: `${project.environmentId}:${project.workspaceRoot}`,
+                        name: project.title,
+                      }}
+                      inline
+                      linkCurrentThread={props.isServerThread}
+                    />
+                  </div>
+                </ThreadDetailsSection>
               ) : null}
 
               {visible.usage ? <ThreadDetailsUsage {...props.usage} /> : null}

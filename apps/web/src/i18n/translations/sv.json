@@ -13050,5 +13050,16 @@
   "95435f0b59cb2193": "Ljudförhandsvisning",
   "4a12506938295127": "Ange {field} först.",
   "5807c08e225c6b3d": "Ladda ned",
-  "0d50b5bfe7151ece": "Det gick inte att ladda ned filen"
+  "0d50b5bfe7151ece": "Det gick inte att ladda ned filen",
+  "219bb1422821a878": "Project to-dos",
+  "a3c256e5d365f8f8": "Global to-dos",
+  "d98525a3147b2a5d": "Save response as a to-do",
+  "e930f65d1606dd38": "Open conversation",
+  "7f33cd082161928e": "Add subtask",
+  "e9e1f855c9562517": "To-do title",
+  "6c41c401d7d9cd3d": "Add a to-do",
+  "9516ff5da530e111": "Add to-do",
+  "ad86d6e323741e35": "Subtask title",
+  "18c32a9f71a20e1d": "Could not load or save to-dos.",
+  "ac36ddb280b2bef4": "No to-dos yet"
 }
