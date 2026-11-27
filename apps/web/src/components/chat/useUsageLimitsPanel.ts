@@ -24,11 +24,14 @@ export function resolveCompactFiveHourRemaining(
   report: UsageLimitsReport | null,
   providerInstanceId: ProviderInstanceId | null,
   now: number,
+  providers?: readonly ServerProvider[],
 ): number | undefined {
-  if (report === null || providerInstanceId === null) return undefined;
-  const account = report.accounts.find((item) => item.instanceId === providerInstanceId);
-  if (!account || account.limits.unavailable) return undefined;
-  const remainingPercents = account.limits.windows.flatMap((window) => {
+  if (providerInstanceId === null) return undefined;
+  const limits =
+    report?.accounts.find((item) => item.instanceId === providerInstanceId)?.limits ??
+    providers?.find((entry) => entry.instanceId === providerInstanceId)?.usageLimits;
+  if (!limits || limits.unavailable) return undefined;
+  const remainingPercents = limits.windows.flatMap((window) => {
     if (window.windowDurationMins !== FIVE_HOUR_WINDOW_MINS) return [];
     if (typeof window.usedPercent !== "number" || !Number.isFinite(window.usedPercent)) return [];
     if (window.resetsAt !== undefined) {
@@ -77,7 +80,10 @@ export function useUsageLimitsPanel(input: {
     panelKey !== null && providerInstanceId !== null
       ? collectProviderUsageLimits(providerInstanceId, providers, sources, now, model)
       : null;
-  const remaining = resolveCompactFiveHourRemaining(selectedReport, providerInstanceId, now);
+  const remaining =
+    panelKey !== null && providerInstanceId !== null
+      ? resolveCompactFiveHourRemaining(selectedReport, providerInstanceId, now, providers)
+      : undefined;
   const report = panel !== null && panel.key === panelKey ? selectedReport : null;
   const banner =
     report !== null && panel !== null

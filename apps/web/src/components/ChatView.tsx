@@ -66,7 +66,7 @@ import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingComposerImages";
-import { RecentTurnUsage, readTurnSubagentUsage } from "./chat/RecentTurnUsage";
+import { RecentTurnUsage } from "./chat/RecentTurnUsage";
 import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
 import { useWorktreeSetup } from "./chat/useWorktreeSetup";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
@@ -3607,12 +3607,8 @@ export default function ChatView(props: ChatViewProps) {
             {isServerThread ? (
               <RecentTurnUsage
                 recent
+                threadRef={activeThreadRef}
                 turn={serverProjection?.providerTurns.at(-1)}
-                subagentUsage={readTurnSubagentUsage(
-                  activeThreadRef,
-                  serverProjection,
-                  serverProjection?.providerTurns.at(-1),
-                )}
               />
             ) : null}
             <ChatHeader

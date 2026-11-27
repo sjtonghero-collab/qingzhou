@@ -21,10 +21,9 @@ import {
   readResponseSubagents,
   useAssistantMessageText,
   useProject,
-  useQuietThreadProjection,
   useQuietThreadShell,
 } from "../../state/entities";
-import { RecentTurnUsage, readTurnSubagentUsage } from "./RecentTurnUsage";
+import { RecentTurnUsage, useThreadProviderTurn } from "./RecentTurnUsage";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
@@ -292,12 +291,8 @@ function AssistantTodoButton({ message }: { message: ChatMessage }) {
 
 function AssistantTurnUsage({ providerTurnId }: { providerTurnId: string }) {
   const ctx = use(TimelineRowCtx);
-  const thread = useQuietThreadProjection(ctx.threadRef);
-  const turn = thread?.projection.providerTurns.find(
-    (candidate) => candidate.id === providerTurnId,
-  );
-  const subagentUsage = readTurnSubagentUsage(ctx.threadRef, thread?.projection, turn);
-  return <RecentTurnUsage turn={turn} subagentUsage={subagentUsage} />;
+  const turn = useThreadProviderTurn(ctx.threadRef, providerTurnId);
+  return <RecentTurnUsage threadRef={ctx.threadRef} turn={turn} />;
 }
 
 function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemId: TurnItemId }) {

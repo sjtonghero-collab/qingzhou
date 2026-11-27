@@ -1,13 +1,14 @@
-import { useGT, T } from "gt-react";
+import { useAtomValue } from "@effect/atom-react";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2ThreadProjection,
   ScopedThreadRef,
   TurnTokenUsage,
 } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
+import { T, useGT } from "gt-react";
 import { ChartNoAxesColumnIcon } from "lucide-react";
 
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { environmentThreadDetails } from "../../state/threads";
 import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -18,15 +19,41 @@ export interface SubagentUsageSummary {
   readonly outputTokens?: number | undefined;
 }
 
+type TurnUsageTarget = {
+  readonly id?: string | undefined;
+  readonly turnTokenUsage?: TurnTokenUsage | undefined;
+  readonly model?: string | undefined;
+};
+
 interface RecentTurnUsageProps {
   recent?: boolean;
-  turn: { turnTokenUsage?: TurnTokenUsage | undefined; model?: string | undefined } | undefined;
+  threadRef?: ScopedThreadRef | null | undefined;
+  turn: TurnUsageTarget | undefined;
+  /** Optional explicit override used in tests when child thread atoms are not mounted. */
   subagentUsage?: SubagentUsageSummary | undefined;
 }
 
 function hasPositiveTokenCount(usage: SubagentUsageSummary | undefined): boolean {
   if (!usage) return false;
   return (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0) > 0;
+}
+
+function hasNativeSubagentOtherUsage(turnUsage: TurnTokenUsage | undefined): boolean {
+  return turnUsage?.hasSubagents === true && hasPositiveTokenCount(turnUsage.otherUsage);
+}
+
+function equalSubagentUsage(
+  a: SubagentUsageSummary | undefined,
+  b: SubagentUsageSummary | undefined,
+): boolean {
+  return (
+    a === b ||
+    (a !== undefined &&
+      b !== undefined &&
+      a.inputTokens === b.inputTokens &&
+      a.cachedInputTokens === b.cachedInputTokens &&
+      a.outputTokens === b.outputTokens)
+  );
 }
 
 /** Sums measured child-thread turns into a single subagent usage summary without fabricating missing splits. */
@@ -71,12 +98,7 @@ export function resolveSubagentUsage(
   childSubagentUsage?: SubagentUsageSummary | undefined,
 ): SubagentUsageSummary | undefined {
   const child = hasPositiveTokenCount(childSubagentUsage) ? childSubagentUsage : undefined;
-  const nativeOther =
-    turnUsage?.hasSubagents === true &&
-    turnUsage.otherUsage !== undefined &&
-    hasPositiveTokenCount(turnUsage.otherUsage)
-      ? turnUsage.otherUsage
-      : undefined;
+  const nativeOther = hasNativeSubagentOtherUsage(turnUsage) ? turnUsage!.otherUsage : undefined;
 
   if (!child && !nativeOther) return undefined;
   if (child && !nativeOther) return child;
@@ -94,25 +116,24 @@ export function resolveSubagentUsage(
 }
 
 /**
- * Reads loaded child subagent thread projections for a provider turn's run without subscribing.
- * Skips `provider_native` children when `turn.turnTokenUsage.otherUsage` already captures their ledger delta.
+ * Collects deduplicated child thread refs for a provider turn's run.
+ * Skips `provider_native` children only when `turn.turnTokenUsage` already carries positive native `otherUsage`.
  */
-export function readTurnSubagentUsage(
-  threadRef: ScopedThreadRef | null,
+export function collectTurnSubagentChildRefs(
+  threadRef: ScopedThreadRef | null | undefined,
   projection: Pick<OrchestrationV2ThreadProjection, "attempts" | "subagents"> | null | undefined,
   turn: Pick<OrchestrationV2ProviderTurn, "runAttemptId" | "turnTokenUsage"> | undefined,
-): SubagentUsageSummary | undefined {
-  if (!threadRef || !projection || !turn?.runAttemptId) return undefined;
+): ReadonlyArray<ScopedThreadRef> {
+  if (!threadRef || !projection || !turn?.runAttemptId) return [];
   const attempt = projection.attempts.find((candidate) => candidate.id === turn.runAttemptId);
-  if (!attempt) return undefined;
-  const hasNativeOtherUsage =
-    turn.turnTokenUsage?.hasSubagents === true && turn.turnTokenUsage.otherUsage !== undefined;
+  if (!attempt) return [];
+  const skipNativeChildren = hasNativeSubagentOtherUsage(turn.turnTokenUsage);
 
   const seenChildKeys = new Set<string>();
-  const childUsages: Array<TurnTokenUsage | undefined> = [];
+  const childRefs: ScopedThreadRef[] = [];
   for (const subagent of projection.subagents) {
     if (subagent.runId !== attempt.runId) continue;
-    if (hasNativeOtherUsage && subagent.origin === "provider_native") continue;
+    if (skipNativeChildren && subagent.origin === "provider_native") continue;
     const childRef: ScopedThreadRef | null =
       subagent.childThreadId !== null
         ? { environmentId: threadRef.environmentId, threadId: subagent.childThreadId }
@@ -126,28 +147,98 @@ export function readTurnSubagentUsage(
     const key = `${childRef.environmentId}:${childRef.threadId}`;
     if (seenChildKeys.has(key)) continue;
     seenChildKeys.add(key);
-    const childProjection = appAtomRegistry.get(
-      environmentThreadDetails.quietThreadAtom(childRef),
-    )?.projection;
-    if (!childProjection) continue;
-    for (const childTurn of childProjection.providerTurns) {
-      childUsages.push(childTurn.turnTokenUsage);
-    }
+    childRefs.push(childRef);
   }
-  return aggregateChildTurnUsages(childUsages);
+  return childRefs;
 }
 
-export function RecentTurnUsage({ recent, turn, subagentUsage }: RecentTurnUsageProps) {
+const EMPTY_PROVIDER_TURN_ATOM = Atom.make<OrchestrationV2ProviderTurn | undefined>(undefined).pipe(
+  Atom.withLabel("web-thread-provider-turn:empty"),
+);
+
+const providerTurnAtomFamily = Atom.family((serializedKey: string) => {
+  const { threadRef, providerTurnId } = JSON.parse(serializedKey) as {
+    readonly threadRef: ScopedThreadRef;
+    readonly providerTurnId: string;
+  };
+  return Atom.make((get): OrchestrationV2ProviderTurn | undefined =>
+    get(environmentThreadDetails.quietThreadAtom(threadRef))?.projection.providerTurns.find(
+      (candidate) => candidate.id === providerTurnId,
+    ),
+  ).pipe(Atom.withLabel(`web-thread-provider-turn:${serializedKey}`));
+});
+
+/** Narrow selector for one provider turn so historical rows do not re-render on unrelated thread ticks. */
+export function useThreadProviderTurn(
+  threadRef: ScopedThreadRef | null,
+  providerTurnId: string | undefined,
+): OrchestrationV2ProviderTurn | undefined {
+  return useAtomValue(
+    threadRef !== null && providerTurnId !== undefined
+      ? providerTurnAtomFamily(JSON.stringify({ threadRef, providerTurnId }))
+      : EMPTY_PROVIDER_TURN_ATOM,
+  );
+}
+
+const EMPTY_SUBAGENT_USAGE_ATOM = Atom.make<SubagentUsageSummary | undefined>(undefined).pipe(
+  Atom.withLabel("web-turn-subagent-usage:empty"),
+);
+
+const turnSubagentUsageAtomFamily = Atom.family((serializedKey: string) => {
+  const { threadRef, providerTurnId } = JSON.parse(serializedKey) as {
+    readonly threadRef: ScopedThreadRef;
+    readonly providerTurnId: string;
+  };
+  let previous: SubagentUsageSummary | undefined;
+  return Atom.make((get): SubagentUsageSummary | undefined => {
+    const projection = get(environmentThreadDetails.quietThreadAtom(threadRef))?.projection;
+    const turn = projection?.providerTurns.find((candidate) => candidate.id === providerTurnId);
+    const childRefs = collectTurnSubagentChildRefs(threadRef, projection, turn);
+    if (childRefs.length === 0) {
+      previous = undefined;
+      return undefined;
+    }
+    const childUsages: Array<TurnTokenUsage | undefined> = [];
+    for (const childRef of childRefs) {
+      const childProjection = get(environmentThreadDetails.quietThreadAtom(childRef))?.projection;
+      if (!childProjection) continue;
+      for (const childTurn of childProjection.providerTurns) {
+        childUsages.push(childTurn.turnTokenUsage);
+      }
+    }
+    const next = aggregateChildTurnUsages(childUsages);
+    if (equalSubagentUsage(previous, next)) return previous;
+    previous = next;
+    return next;
+  }).pipe(Atom.withLabel(`web-turn-subagent-usage:${serializedKey}`));
+});
+
+function RecentTurnUsagePopoverContent({
+  label,
+  threadRef,
+  turn,
+  usage,
+  explicitSubagentUsage,
+}: {
+  readonly label: string;
+  readonly threadRef?: ScopedThreadRef | null | undefined;
+  readonly turn: TurnUsageTarget;
+  readonly usage: TurnTokenUsage;
+  readonly explicitSubagentUsage?: SubagentUsageSummary | undefined;
+}) {
   const gt = useGT();
-  const label = recent ? gt("Latest turn usage") : gt("Turn usage");
-  const usage = turn?.turnTokenUsage;
-  if (!usage || usage.localCommand || usage.usageStatus === "unavailable") return null;
+  const liveChildSubagentUsage = useAtomValue(
+    explicitSubagentUsage === undefined && threadRef != null && turn.id !== undefined
+      ? turnSubagentUsageAtomFamily(JSON.stringify({ threadRef, providerTurnId: turn.id }))
+      : EMPTY_SUBAGENT_USAGE_ATOM,
+  );
+  const childSubagentUsage = explicitSubagentUsage ?? liveChildSubagentUsage;
 
   const newInput =
     usage.inputTokens !== undefined && usage.cachedInputTokens !== undefined
       ? Math.max(0, usage.inputTokens - usage.cachedInputTokens)
       : undefined;
-  const resolvedSubagentUsage = resolveSubagentUsage(usage, subagentUsage);
+  const resolvedSubagentUsage = resolveSubagentUsage(usage, childSubagentUsage);
   const nonSubagentOther =
     !usage.hasSubagents && usage.otherUsage && hasPositiveTokenCount(usage.otherUsage)
       ? usage.otherUsage
@@ -192,7 +283,45 @@ export function RecentTurnUsage({ recent, turn, subagentUsage }: RecentTurnUsage
     }
   }
 
-  const models = usage.models?.join("、") || turn?.model || gt("Model not reported");
+  const models = usage.models?.join("、") || turn.model || gt("Model not reported");
+  return (
+    <>
+      <PopoverTitle>{label}</PopoverTitle>
+      <p className="mt-1 break-words text-xs text-muted-foreground">{models}</p>
+      {usage.usageStatus === "partial" ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          <T>The provider reported partial usage.</T>
+        </p>
+      ) : null}
+      <dl className="mt-2 text-xs">
+        {fields.map(([fieldLabel, count]) =>
+          count === undefined ? null : (
+            <div key={fieldLabel} className="flex justify-between gap-2 py-1">
+              <dt>{fieldLabel}</dt>
+              <dd className="tabular-nums">{count.toLocaleString()}</dd>
+            </div>
+          ),
+        )}
+      </dl>
+      {subagentParts.length > 0 ? (
+        <div
+          data-subagent-usage-row="true"
+          className="mt-2 flex items-baseline justify-between gap-2 border-t border-border/60 pt-2 text-xs"
+        >
+          <span className="shrink-0 font-medium text-muted-foreground">{gt("Subagent")}</span>
+          <span className="text-end tabular-nums">{subagentParts.join(" · ")}</span>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function RecentTurnUsage({ recent, threadRef, turn, subagentUsage }: RecentTurnUsageProps) {
+  const gt = useGT();
+  const label = recent ? gt("Latest turn usage") : gt("Turn usage");
+  const usage = turn?.turnTokenUsage;
+  if (!turn || !usage || usage.localCommand || usage.usageStatus === "unavailable") return null;
+
   return (
     <div className="shrink-0 [-webkit-app-region:no-drag]">
       <Popover>
@@ -204,32 +333,13 @@ export function RecentTurnUsage({ recent, turn, subagentUsage }: RecentTurnUsage
           <ChartNoAxesColumnIcon />
         </PopoverTrigger>
         <PopoverPopup width="sm" padding="compact" align="end">
-          <PopoverTitle>{label}</PopoverTitle>
-          <p className="mt-1 break-words text-xs text-muted-foreground">{models}</p>
-          {usage.usageStatus === "partial" ? (
-            <p className="mt-1 text-xs text-muted-foreground">
-              <T>The provider reported partial usage.</T>
-            </p>
-          ) : null}
-          <dl className="mt-2 text-xs">
-            {fields.map(([fieldLabel, count]) =>
-              count === undefined ? null : (
-                <div key={fieldLabel} className="flex justify-between gap-2 py-1">
-                  <dt>{fieldLabel}</dt>
-                  <dd className="tabular-nums">{count.toLocaleString()}</dd>
-                </div>
-              ),
-            )}
-          </dl>
-          {subagentParts.length > 0 ? (
-            <div
-              data-subagent-usage-row="true"
-              className="mt-2 flex items-baseline justify-between gap-2 border-t border-border/60 pt-2 text-xs"
-            >
-              <span className="shrink-0 font-medium text-muted-foreground">{gt("Subagent")}</span>
-              <span className="text-end tabular-nums">{subagentParts.join(" · ")}</span>
-            </div>
-          ) : null}
+          <RecentTurnUsagePopoverContent
+            label={label}
+            threadRef={threadRef}
+            turn={turn}
+            usage={usage}
+            explicitSubagentUsage={subagentUsage}
+          />
         </PopoverPopup>
       </Popover>
     </div>

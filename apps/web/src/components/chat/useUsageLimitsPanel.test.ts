@@ -1,6 +1,7 @@
 import {
   ProviderDriverKind,
   ProviderInstanceId,
+  type ServerProvider,
   type ServerProviderUsageWindow,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
@@ -159,5 +160,49 @@ describe("resolveCompactFiveHourRemaining", () => {
       },
     ]);
     expect(resolveCompactFiveHourRemaining(report, claudeInstanceId, now)).toBe(45);
+  });
+
+  it("falls back to the selected provider snapshot when same-email dedup omits its instanceId from the report", () => {
+    const secondInstanceId = ProviderInstanceId.make("claudeAgent-work");
+    const report = makeReport([
+      {
+        id: "five_hour",
+        kind: "session",
+        label: "Session",
+        usedPercent: 30,
+        windowDurationMins: 300,
+        resetsAt: "2026-11-28T13:00:00.000Z",
+      },
+    ]);
+    const secondProvider: ServerProvider = {
+      instanceId: secondInstanceId,
+      driver: claudeDriver,
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated", email: "user@example.com" },
+      checkedAt,
+      models: [],
+      slashCommands: [],
+      skills: [],
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            id: "five_hour",
+            kind: "session",
+            label: "Session",
+            usedPercent: 25,
+            windowDurationMins: 300,
+            resetsAt: "2026-11-28T13:30:00.000Z",
+          },
+        ],
+      },
+    };
+
+    expect(resolveCompactFiveHourRemaining(report, secondInstanceId, now, [secondProvider])).toBe(
+      75,
+    );
   });
 });

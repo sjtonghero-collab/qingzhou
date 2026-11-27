@@ -2,15 +2,45 @@ import {
   EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  type OrchestrationV2ProviderTurn,
+  type ScopedThreadRef,
   type ServerProvider,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
+
+const threadAtomKey = (ref: ScopedThreadRef) => `${ref.environmentId}:${ref.threadId}`;
+const quietThreadAtomByKey = Atom.family((_key: string) =>
+  Atom.make<unknown>(null).pipe(Atom.keepAlive),
+);
+const quietThreadAccesses: string[] = [];
+
+vi.mock(import("../../state/threads"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    environmentThreadDetails: {
+      ...actual.environmentThreadDetails,
+      quietThreadAtom: ((ref: ScopedThreadRef) => {
+        const key = threadAtomKey(ref);
+        quietThreadAccesses.push(key);
+        return quietThreadAtomByKey(key);
+      }) as never,
+    },
+  };
+});
+
 import { ComposerUsageLimitsButton, usageLimitsBannerItem } from "./ComposerUsageLimits";
-import { RecentTurnUsage } from "./RecentTurnUsage";
+import { RecentTurnUsage, useThreadProviderTurn } from "./RecentTurnUsage";
 import { ThreadDetailsUsage } from "./ThreadDetailsUsage";
 
 const environmentId = EnvironmentId.make("env-local");
@@ -248,4 +278,152 @@ it("renders separate subagent usage row when turn/thread reports subagent usage,
   await expect.element(noSubagentDialog.getByText("300", { exact: true })).toBeVisible();
   expect(document.querySelector("[data-subagent-usage-row]")).toBeNull();
   expect(document.body.textContent).not.toContain("Subagent");
+});
+
+it("lazily subscribes to child subagent threads on popover open and reacts when child data loads", async () => {
+  quietThreadAccesses.length = 0;
+  const parentRef: ScopedThreadRef = {
+    environmentId,
+    threadId: ThreadId.make("parent-reactive"),
+  };
+  const childRef: ScopedThreadRef = {
+    environmentId,
+    threadId: ThreadId.make("child-reactive"),
+  };
+  const runId = RunId.make("run-reactive");
+  const attemptId = RunAttemptId.make("attempt-reactive");
+  const turnId = ProviderTurnId.make("turn-reactive");
+
+  const parentTurn = {
+    id: turnId,
+    runAttemptId: attemptId,
+    model: "claude-sonnet-4-6",
+    turnTokenUsage: {
+      usageScope: "main_agent" as const,
+      usageStatus: "complete" as const,
+      models: ["claude-sonnet-4-6"],
+      inputTokens: 1_200,
+      cachedInputTokens: 800,
+      outputTokens: 180,
+      // Zero native otherUsage must still allow provider_native child thread fallback
+      hasSubagents: true,
+      otherUsage: { inputTokens: 0, outputTokens: 0 },
+    },
+  };
+
+  appAtomRegistry.set(quietThreadAtomByKey(threadAtomKey(parentRef)), {
+    projection: {
+      attempts: [{ id: attemptId, runId }],
+      subagents: [{ runId, origin: "provider_native", childThreadId: childRef.threadId }],
+      providerTurns: [parentTurn],
+    },
+  });
+  appAtomRegistry.set(quietThreadAtomByKey(threadAtomKey(childRef)), null);
+
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <RecentTurnUsage recent threadRef={parentRef} turn={parentTurn} />
+    </AppAtomRegistryProvider>,
+  );
+
+  // Before opening the popover, child thread atom must NOT have been accessed.
+  expect(quietThreadAccesses).not.toContain(threadAtomKey(childRef));
+
+  await screen.getByRole("button", { name: "Latest turn usage" }).click();
+  const dialog = page.getByRole("dialog", { name: "Latest turn usage" });
+  await expect.element(dialog.getByText("400", { exact: true })).toBeVisible();
+  expect(quietThreadAccesses).toContain(threadAtomKey(childRef));
+  // Child thread is still null -> subagent row hidden for now
+  expect(document.querySelector("[data-subagent-usage-row]")).toBeNull();
+
+  // Child thread finishes loading -> open popover reactively renders the subagent row
+  await act(async () => {
+    appAtomRegistry.set(quietThreadAtomByKey(threadAtomKey(childRef)), {
+      projection: {
+        providerTurns: [
+          {
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 2_500,
+              cachedInputTokens: 1_900,
+              outputTokens: 420,
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  await expect.element(dialog.getByText("Subagent", { exact: true })).toBeVisible();
+  await expect.element(dialog.getByText(/600/)).toBeVisible();
+  await expect.element(dialog.getByText(/1,900/)).toBeVisible();
+  await expect.element(dialog.getByText(/420/)).toBeVisible();
+});
+
+it("keeps historical turn selectors from re-rendering when unrelated turns update on the thread", async () => {
+  const threadRef: ScopedThreadRef = {
+    environmentId,
+    threadId: ThreadId.make("parent-narrow-selector"),
+  };
+  const oldTurnId = ProviderTurnId.make("turn-old");
+  const newTurnId = ProviderTurnId.make("turn-new");
+  const oldTurn = {
+    id: oldTurnId,
+    model: "claude-sonnet-4-6",
+    turnTokenUsage: {
+      usageScope: "main_agent",
+      usageStatus: "complete",
+      hasSubagents: false,
+      inputTokens: 100,
+      outputTokens: 25,
+    },
+  } as unknown as OrchestrationV2ProviderTurn;
+
+  appAtomRegistry.set(quietThreadAtomByKey(threadAtomKey(threadRef)), {
+    projection: {
+      providerTurns: [oldTurn],
+    },
+  });
+
+  let renderCount = 0;
+  function Probe() {
+    renderCount += 1;
+    const turn = useThreadProviderTurn(threadRef, oldTurnId);
+    return <span data-testid="probe">{turn?.turnTokenUsage?.outputTokens ?? "none"}</span>;
+  }
+
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <Probe />
+    </AppAtomRegistryProvider>,
+  );
+
+  await expect.element(screen.getByTestId("probe")).toHaveTextContent("25");
+  expect(renderCount).toBe(1);
+
+  // Append a brand-new turn while keeping `oldTurn`'s object identity intact
+  await act(async () => {
+    appAtomRegistry.set(quietThreadAtomByKey(threadAtomKey(threadRef)), {
+      projection: {
+        providerTurns: [
+          oldTurn,
+          {
+            id: newTurnId,
+            model: "claude-sonnet-4-6",
+            turnTokenUsage: {
+              usageScope: "main_agent",
+              usageStatus: "complete",
+              hasSubagents: false,
+              inputTokens: 999,
+              outputTokens: 88,
+            },
+          },
+        ],
+      },
+    });
+  });
+
+  expect(renderCount).toBe(1);
 });
