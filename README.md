@@ -1,3 +1,15 @@
+> **非官方开源定制声明 / Unofficial Fork Notice**
+>
+> 本项目为 **「青舟（Qingzhou）」**（`sjtonghero-collab/qingzhou`），是基于开源项目 [`pingdotgg/t3code`](https://github.com/pingdotgg/t3code)（[MIT License](./LICENSE)）源代码维护的**非官方个人自用定制构建**。
+>
+> - 本项目与 **T3 Tools, Inc.** 及其官方产品没有任何隶属、赞助或背书关系。
+> - 依据上游 [TRADEMARK.md](./TRADEMARK.md) 商标政策，本项目独立命名为「青舟（Qingzhou）」，所有桌面应用身份、商标名称与图标资产均独立替换。
+> - 如需官方版本、官方支持或官方移动端，请访问上游项目 [pingdotgg/t3code](https://github.com/pingdotgg/t3code)。
+>
+> _Qingzhou (`sjtonghero-collab/qingzhou`) is an unofficial personal custom build derived from the MIT-licensed source code of `pingdotgg/t3code`. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc. All product names, branding, and icon assets are independently replaced._
+
+---
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
