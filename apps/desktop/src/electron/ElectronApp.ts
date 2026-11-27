@@ -200,8 +200,14 @@ export const make = ElectronApp.of({
   }),
   getAppMetrics: Effect.sync(() => Electron.app.getAppMetrics()),
   setAsDefaultProtocolClient: Effect.fn("ElectronApp.setAsDefaultProtocolClient")(
-    function (protocol, path, args) {
-      return Effect.sync(() => {
+    function* (protocol, path, args) {
+      // Never hijack official T3 Code's OS protocol handler on Windows.
+      const platform = yield* HostProcess.Platform;
+      const normalized = protocol.toLowerCase();
+      if (platform === "win32" && (normalized === "t3code" || normalized === "t3code-dev")) {
+        return false;
+      }
+      return yield* Effect.sync(() => {
         if (path === undefined) {
           return Electron.app.setAsDefaultProtocolClient(protocol);
         }

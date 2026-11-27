@@ -4,9 +4,18 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it as effectIt } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { type CliShimTarget, renderCliShim } from "./DesktopCliShim.ts";
+import * as DesktopEnvironment from "./DesktopEnvironment.ts";
+import { type CliShimTarget, install, renderCliShim } from "./DesktopCliShim.ts";
+
+const isWindows = HostProcess.Platform.defaultValue() === "win32";
 
 const directories: Array<string> = [];
 afterEach(() => {
@@ -150,7 +159,7 @@ describe("renderCliShim", () => {
     },
   );
 
-  it("extracts the AppImage where it cannot be mounted", () => {
+  it.skipIf(isWindows)("extracts the AppImage where it cannot be mounted", () => {
     const { shim } = fakeAppImage(false);
     const result = run(shim, ["--version"], { APPIMAGE_EXTRACT_AND_RUN: "1" });
     expect(result.status).toBe(3);
@@ -160,7 +169,7 @@ describe("renderCliShim", () => {
   });
 
   // The server skips its compile cache only under APPIMAGE; each mount path is new.
-  it("tells the CLI it runs from the mounted AppImage", () => {
+  it.skipIf(isWindows)("tells the CLI it runs from the mounted AppImage", () => {
     const { appImage, shim } = fakeAppImage();
     const result = run(shim, ["--version"]);
     expect(result.status).toBe(3);
@@ -169,7 +178,7 @@ describe("renderCliShim", () => {
     expect(closedStdin.status).toBe(3);
   });
 
-  it("keeps the install's T3 home under sudo, unless one is set", () => {
+  it.skipIf(isWindows)("keeps the install's T3 home under sudo, unless one is set", () => {
     const root = tempRoot();
     writeExecutable(NodePath.join(root, "app"), REPORTER);
     const shim = writeShim(root, {
@@ -183,7 +192,7 @@ describe("renderCliShim", () => {
     expect(relative.stdout).toContain(`cli=${shim}`);
   });
 
-  it("runs an installed app's server directly", () => {
+  it.skipIf(isWindows)("runs an installed app's server directly", () => {
     const root = tempRoot();
     const executable = NodePath.join(root, "opt", "T3 Code", "t3code");
     writeExecutable(executable, REPORTER);
@@ -219,4 +228,29 @@ describe("renderCliShim", () => {
     expect(bare).toEqual([]);
     expect(lines).toContain('set "T3CODE_CLI_PATH=C:\\Users\\José\\.t3\\bin\\t3.cmd"');
   });
+});
+
+describe("DesktopCliShim.install", () => {
+  effectIt.effect("skips installing shared t3.cmd shim in Qingzhou build", () =>
+    Effect.gen(function* () {
+      const root = tempRoot();
+      const path = yield* Path.Path;
+      const result = yield* install.pipe(
+        Effect.provideService(
+          DesktopEnvironment.DesktopEnvironment,
+          DesktopEnvironment.DesktopEnvironment.of({
+            path,
+            platform: "win32",
+            isPackaged: true,
+            baseDir: root,
+            serverRoot: NodePath.join(root, "resources", "server.asar"),
+            appImagePath: Option.none(),
+          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+      );
+
+      expect(Option.isNone(result)).toBe(true);
+      expect(NodeFS.existsSync(NodePath.join(root, "bin", "t3.cmd"))).toBe(false);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
 });

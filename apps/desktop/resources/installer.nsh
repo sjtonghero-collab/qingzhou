@@ -6,6 +6,38 @@
   ${StrRep}
   !define T3StrRep '${StrRep}'
   Var t3AppWasRunning
+  Var qingzhouSeededInstallLocation
+!endif
+
+!macro preInit
+  !ifndef BUILD_UNINSTALLER
+    StrCpy $qingzhouSeededInstallLocation 0
+    ${If} ${FileExists} "D:\*.*"
+      Push $0
+      Push $1
+      SetRegView 64
+      ReadRegStr $0 HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+      ReadRegStr $1 HKLM "${INSTALL_REGISTRY_KEY}" InstallLocation
+      ${If} $0 == ""
+      ${AndIf} $1 == ""
+        StrCpy $INSTDIR "D:\Apps\Qingzhou"
+        WriteRegExpandStr HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation "D:\Apps\Qingzhou"
+        StrCpy $qingzhouSeededInstallLocation 1
+      ${EndIf}
+      Pop $1
+      Pop $0
+    ${EndIf}
+  !endif
+!macroend
+
+!ifndef BUILD_UNINSTALLER
+  Function .onUserAbort
+    ${If} $qingzhouSeededInstallLocation == 1
+      SetRegView 64
+      DeleteRegValue HKCU "${INSTALL_REGISTRY_KEY}" InstallLocation
+      DeleteRegKey /ifempty HKCU "${INSTALL_REGISTRY_KEY}"
+    ${EndIf}
+  FunctionEnd
 !endif
 
 !macro customAppRunningMessages
@@ -16,14 +48,12 @@
   Push $1
   ${If} $IsPowerShellAvailable == 0
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", t "$INSTDIR")'
-    nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | Where-Object { $$_.ExecutablePath -and [IO.Path]::GetDirectoryName($$_.ExecutablePath) -eq $$env:T3CODE_INSTALL_DIR } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($$_.ExecutablePath) } | Where-Object { $$_ -in 'T3 Code (Alpha)', 'T3 Code (Beta)', 'T3 Code (Nightly)' } | Select-Object -First 1 | ForEach-Object { [Console]::Write($$_) }"`
+    nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | Where-Object { $$_.ExecutablePath -and [IO.Path]::GetDirectoryName($$_.ExecutablePath) -eq $$env:T3CODE_INSTALL_DIR } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($$_.ExecutablePath) } | Where-Object { $$_ -in 'Qingzhou' } | Select-Object -First 1 | ForEach-Object { [Console]::Write($$_) }"`
     Pop $0
     Pop $1
     System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", p 0)'
     ${If} $0 == 0
-      ${If} $1 == "T3 Code (Alpha)"
-      ${OrIf} $1 == "T3 Code (Beta)"
-      ${OrIf} $1 == "T3 Code (Nightly)"
+      ${If} $1 == "Qingzhou"
         ${T3StrRep} $appRunningMessage $appRunningMessage "${PRODUCT_NAME}" $1
         ${T3StrRep} $appClosingMessage $appClosingMessage "${PRODUCT_NAME}" $1
         ${T3StrRep} $appCannotBeClosedMessage $appCannotBeClosedMessage "${PRODUCT_NAME}" $1

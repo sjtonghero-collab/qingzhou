@@ -39,6 +39,8 @@ import {
   packWindowsServerAsar,
   preflightWindowsDesktopBuild,
   renderMacPasskeyEntitlements,
+  resolveDesktopBuildIconAssets,
+  resolveDesktopProductName,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
   resolveMacPasskeySigningConfiguration,
@@ -545,6 +547,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           owner: "pingdotgg",
           repo: "t3code",
           releaseType: "release",
+          updaterCacheDirName: "qingzhou-updater",
         },
       ]);
     }).pipe(
@@ -554,6 +557,81 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ),
       ),
     ),
+  );
+
+  it.effect(
+    "builds Windows config with Qingzhou brand, D-drive selectable NSIS, and no official trademark",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const repoRoot = path.join(import.meta.dirname, "..");
+        const version = "0.1.13-nightly.20261128.1";
+        const config = yield* createBuildConfig(
+          "win",
+          "nsis",
+          version,
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+
+        assert.equal(config.appId, "com.sjtonghero.qingzhou");
+        assert.equal(config.productName, "Qingzhou");
+        assert.equal(resolveDesktopProductName(version), "Qingzhou");
+        assert.equal(resolveDesktopProductName("0.1.13"), "Qingzhou");
+        assert.equal(config.artifactName, "Qingzhou-${version}-${arch}.${ext}");
+
+        const nsis = config.nsis as Record<string, unknown>;
+        assert.equal(nsis.oneClick, false);
+        assert.equal(nsis.allowToChangeInstallationDirectory, true);
+        assert.equal(nsis.shortcutName, "青舟");
+        assert.equal(nsis.uninstallDisplayName, "青舟 (Qingzhou)");
+
+        const win = config.win as Record<string, unknown>;
+        assert.notProperty(win, "azureSignOptions");
+        assert.notProperty(win, "signtoolOptions");
+        assert.notProperty(win, "protocols");
+
+        const publish = config.publish as Array<Record<string, unknown>>;
+        assert.deepStrictEqual(publish, [
+          {
+            provider: "github",
+            owner: "sjtonghero-collab",
+            repo: "qingzhou",
+            releaseType: "prerelease",
+            channel: "nightly",
+            updaterCacheDirName: "qingzhou-updater",
+          },
+        ]);
+        assert.notProperty(publish[0], "publisherName");
+
+        const serialized = JSON.stringify(config);
+        assert.notInclude(serialized, "T3 Code");
+        assert.notInclude(serialized, "T3-Code");
+        assert.notInclude(serialized, "com.t3tools");
+
+        const iconAssets = resolveDesktopBuildIconAssets(version);
+        assert.include(iconAssets.windowsIconIco, "qingzhou/");
+        assert.include(iconAssets.macIconPng, "qingzhou/");
+        assert.include(iconAssets.linuxIconPng, "qingzhou/");
+        assert.isTrue(yield* fs.exists(path.join(repoRoot, iconAssets.windowsIconIco)));
+        assert.isTrue(yield* fs.exists(path.join(repoRoot, iconAssets.linuxIconPng)));
+
+        const installerNsh = yield* fs.readFileString(
+          path.join(repoRoot, "apps/desktop/resources/installer.nsh"),
+        );
+        assert.include(installerNsh, "!macro preInit");
+        assert.include(installerNsh, "D:\\Apps\\Qingzhou");
+        assert.include(installerNsh, "Qingzhou");
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({ env: { GITHUB_REPOSITORY: "sjtonghero-collab/qingzhou" } }),
+          ),
+        ),
+      ),
   );
 
   it.effect("names the Electron window class in the Linux desktop entry", () =>
@@ -1595,7 +1673,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     });
 
     assert.deepStrictEqual(configuration, {
-      appId: "com.t3tools.t3code",
+      appId: "com.sjtonghero.qingzhou",
       teamId: "ABC1234567",
       rpDomains: ["example.clerk.accounts.dev"],
       provisioningProfilePath: "/tmp/t3code.provisionprofile",
@@ -1618,7 +1696,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       "clerk.example.com",
       "example.clerk.accounts.dev",
     ]);
-    assert.include(entitlements, "<string>ABC1234567.com.t3tools.t3code</string>");
+    assert.include(entitlements, "<string>ABC1234567.com.sjtonghero.qingzhou</string>");
     assert.include(entitlements, "<string>webcredentials:clerk.example.com</string>");
     assert.include(entitlements, "<string>webcredentials:example.clerk.accounts.dev</string>");
     assert.include(entitlements, "<key>com.apple.security.cs.allow-jit</key>");

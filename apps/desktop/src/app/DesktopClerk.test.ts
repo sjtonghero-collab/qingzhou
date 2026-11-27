@@ -123,25 +123,25 @@ describe("DesktopClerk", () => {
       name: "packaged macOS",
       isDevelopment: false,
       platform: "darwin" as const,
-      userData: "/tmp/app-data/t3code-v2",
+      userData: "/tmp/app-data/qingzhou",
     },
     {
       name: "packaged Linux",
       isDevelopment: false,
       platform: "linux" as const,
-      userData: "/tmp/app-data/t3code-v2",
+      userData: "/tmp/app-data/qingzhou",
     },
     {
       name: "packaged Windows",
       isDevelopment: false,
       platform: "win32" as const,
-      userData: "/tmp/app-data/t3code-v2",
+      userData: "/tmp/app-data/qingzhou",
     },
     {
       name: "development",
       isDevelopment: true,
       platform: "win32" as const,
-      userData: "/tmp/app-data/t3code-dev",
+      userData: "/tmp/app-data/qingzhou-dev",
     },
   ])(
     "creates the bridge before startup can yield to the event loop ($name)",
@@ -169,25 +169,41 @@ describe("DesktopClerk", () => {
         "createClerkBridge",
       ]);
       assert.deepEqual(storageMock.mock.calls, [
-        [{ path: NodePath.join(NodePath.resolve(clerkStateDir), "clerk") }],
+        [{ path: NodePath.posix.resolve(clerkStateDir, "clerk-qingzhou") }],
       ]);
       assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
     },
   );
 
-  it.effect("keeps Clerk tokens under a relative state directory instead of userData", () => {
+  it.effect("stores Clerk tokens under isolated clerk-qingzhou directory", () => {
     storageMock.mockReturnValue(storageAdapter);
     createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
 
     return Effect.sync(() => {
       assert.deepEqual(storageMock.mock.calls, [
-        [{ path: NodePath.resolve("relative-state", "clerk") }],
+        [{ path: NodePath.posix.resolve("relative-state", "clerk-qingzhou") }],
       ]);
     }).pipe(
       Effect.provide(
         layerDesktopClerk(true, [], "darwin", undefined, undefined, undefined, "relative-state"),
       ),
     );
+  });
+
+  it("blocks Windows OS default protocol registration for t3code schemes while preserving other schemes", () => {
+    const nativeRegister = vi.fn((_protocol: string) => true);
+    const fakeApp = { setAsDefaultProtocolClient: nativeRegister };
+
+    const result = DesktopClerk.withWindowsProtocolRegistrationGuard("win32", fakeApp, () => {
+      assert.isFalse(fakeApp.setAsDefaultProtocolClient("t3code"));
+      assert.isFalse(fakeApp.setAsDefaultProtocolClient("t3code-dev"));
+      assert.isTrue(fakeApp.setAsDefaultProtocolClient("qingzhou"));
+      return "ok";
+    });
+
+    assert.equal(result, "ok");
+    assert.deepEqual(nativeRegister.mock.calls, [["qingzhou"]]);
+    assert.strictEqual(fakeApp.setAsDefaultProtocolClient, nativeRegister);
   });
 
   it.effect.each(["before configure", "after configure"] as const)(
@@ -300,7 +316,7 @@ describe("DesktopClerk", () => {
 
         assert.isTrue(Exit.hasInterrupts(exit));
         assert.deepEqual(events, [
-          "setPath:userData:/tmp/app-data/t3code-v2",
+          "setPath:userData:/tmp/app-data/qingzhou",
           "requestSingleInstanceLock",
           "quit",
         ]);

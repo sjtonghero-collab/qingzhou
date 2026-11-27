@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
+import { resolveWebIconOverrides } from "./lib/brand-assets.ts";
 
 const WEB_ICON_FILENAMES = [
   "apple-touch-icon.png",
@@ -29,6 +30,13 @@ it.layer(NodeServices.layer)("apply-web-brand-assets", (it) => {
         (yield* fs.readDirectory(targetDirectory)).toSorted(),
         WEB_ICON_FILENAMES,
       );
+
+      for (const brand of ["development", "nightly", "production"] as const) {
+        const overrides = resolveWebIconOverrides(brand, "dist/client");
+        for (const override of overrides) {
+          assert.include(override.sourceRelativePath, "apps/desktop/resources/qingzhou/");
+        }
+      }
     }),
   );
 

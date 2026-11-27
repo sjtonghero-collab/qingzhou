@@ -331,7 +331,7 @@ it.effect.each([false, true])(
 );
 
 it.effect(
-  "points a stale t3 launcher at the updated AppImage and accepts t3 <dir> with Local environment off",
+  "leaves an existing t3 launcher untouched and still accepts t3 <dir> with Local environment off",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -378,8 +378,8 @@ it.effect(
       const content = yield* fs.readFileString(launcher);
       assert.include(
         content,
-        `app='${updatedAppImage}'`,
-        "startup left the t3 launcher pointing at the removed AppImage",
+        `app='${removedAppImage}'`,
+        "Qingzhou must never overwrite the shared t3 launcher",
       );
       assert.isTrue(
         yield* Deferred.isDone(activationStarted),

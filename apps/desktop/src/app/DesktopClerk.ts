@@ -1,4 +1,5 @@
 import { createClerkBridge } from "@clerk/electron";
+import * as Electron from "electron";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
 import * as Context from "effect/Context";
@@ -85,16 +86,78 @@ export const desktopClerkFrontendApiHostname = resolveDesktopClerkFrontendApiHos
     : __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__,
 );
 
-function createDesktopClerkBridge(tokenDirectory: string, isDevelopment: boolean) {
-  return createClerkBridge({
-    storage: storage({ path: tokenDirectory }),
-    manageSingleInstanceLock: false,
-    passkeys: true,
-    renderer: {
-      scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
-      host: ElectronProtocol.DESKTOP_HOST,
-    },
-  });
+const BLOCKED_WINDOWS_DEFAULT_PROTOCOLS = new Set(["t3code", "t3code-dev"]);
+
+type ProtocolRegistrationApp = {
+  setAsDefaultProtocolClient: (protocol: string, path?: string, args?: string[]) => boolean;
+};
+
+/**
+ * Prevents `@clerk/electron` from hijacking the OS-level `t3code://` protocol handler on Windows
+ * so Qingzhou coexists cleanly with official T3 Code while keeping Electron's internal renderer scheme.
+ */
+export function withWindowsProtocolRegistrationGuard<T>(
+  platform: NodeJS.Platform,
+  app: ProtocolRegistrationApp | undefined,
+  run: () => T,
+): T {
+  if (platform !== "win32" || typeof app?.setAsDefaultProtocolClient !== "function") {
+    return run();
+  }
+
+  const original = app.setAsDefaultProtocolClient;
+  app.setAsDefaultProtocolClient = function (
+    protocol: string,
+    execPath?: string,
+    args?: string[],
+  ): boolean {
+    if (BLOCKED_WINDOWS_DEFAULT_PROTOCOLS.has(protocol.toLowerCase())) {
+      return false;
+    }
+    return execPath === undefined
+      ? original.call(this, protocol)
+      : original.call(this, protocol, execPath, args);
+  };
+
+  try {
+    return run();
+  } finally {
+    app.setAsDefaultProtocolClient = original;
+  }
+}
+
+function resolveElectronAppForProtocolGuard(): ProtocolRegistrationApp | undefined {
+  try {
+    const candidate = (Electron as unknown as { readonly app?: unknown }).app;
+    if (
+      typeof candidate === "object" &&
+      candidate !== null &&
+      typeof (candidate as ProtocolRegistrationApp).setAsDefaultProtocolClient === "function"
+    ) {
+      return candidate as ProtocolRegistrationApp;
+    }
+  } catch {
+    // Outside the Electron main process (e.g. unit tests), `electron` resolves to a binary path string.
+  }
+  return undefined;
+}
+
+function createDesktopClerkBridge(
+  tokenDirectory: string,
+  isDevelopment: boolean,
+  platform: NodeJS.Platform,
+) {
+  return withWindowsProtocolRegistrationGuard(platform, resolveElectronAppForProtocolGuard(), () =>
+    createClerkBridge({
+      storage: storage({ path: tokenDirectory }),
+      manageSingleInstanceLock: false,
+      passkeys: true,
+      renderer: {
+        scheme: ElectronProtocol.getDesktopScheme(isDevelopment),
+        host: ElectronProtocol.DESKTOP_HOST,
+      },
+    }),
+  );
 }
 
 /** @public */
@@ -140,8 +203,9 @@ export const make = Effect.gen(function* () {
     Effect.try({
       try: () =>
         createDesktopClerkBridge(
-          path.resolve(environment.stateDir, "clerk"),
+          path.resolve(environment.stateDir, "clerk-qingzhou"),
           environment.isDevelopment,
+          environment.platform,
         ),
       catch: (cause) =>
         new DesktopClerkBridgeInitializationError({

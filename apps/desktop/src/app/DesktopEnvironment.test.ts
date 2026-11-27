@@ -72,4 +72,25 @@ describe("DesktopEnvironment", () => {
       assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
     }),
   );
+
+  it.effect("uses Qingzhou branding and isolated Windows appUserModelId", () =>
+    Effect.gen(function* () {
+      const production = yield* makeEnvironment({
+        platform: "win32",
+        appVersion: "0.1.13-nightly.20261128.1",
+      });
+      const development = yield* makeEnvironment(
+        { platform: "win32" },
+        { VITE_DEV_SERVER_URL: "http://localhost:5173" },
+      );
+
+      assert.equal(production.branding.baseName, "青舟");
+      assert.equal(production.displayName, "青舟 (Nightly)");
+      assert.equal(production.appUserModelId, "com.sjtonghero.qingzhou");
+
+      assert.equal(development.branding.baseName, "青舟");
+      assert.equal(development.displayName, "青舟 (Dev)");
+      assert.equal(development.appUserModelId, "com.sjtonghero.qingzhou.dev");
+    }),
+  );
 });
