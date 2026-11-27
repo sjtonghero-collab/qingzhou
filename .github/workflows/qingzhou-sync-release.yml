@@ -1,0 +1,628 @@
+name: Qingzhou Sync and Windows Release
+
+on:
+  schedule:
+    # Check every 2 hours at minute 17 UTC (hits UTC 21:17 = CST 05:17 daily window).
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "sync_and_build: sync upstream Nightly then release; build_only: release current main"
+        required: true
+        default: sync_and_build
+        type: choice
+        options:
+          - sync_and_build
+          - build_only
+
+concurrency:
+  group: qingzhou-sync-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check upstream release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_run: ${{ steps.decide.outputs.should_run }}
+      should_sync: ${{ steps.decide.outputs.should_sync }}
+      target_ref: ${{ steps.decide.outputs.target_ref }}
+      target_tag: ${{ steps.decide.outputs.target_tag }}
+      reason: ${{ steps.decide.outputs.reason }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Decide sync and build plan
+        id: decide
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" && "$DISPATCH_MODE" == "build_only" ]]; then
+            {
+              echo "should_run=true"
+              echo "should_sync=false"
+              echo "target_ref="
+              echo "target_tag="
+              echo "reason=manual-build-only"
+            } >> "$GITHUB_OUTPUT"
+            echo "Manual build_only mode selected."
+            exit 0
+          fi
+
+          args=(--fetch-upstream --github-output)
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            args+=(--force-nightly)
+          fi
+
+          result_json="$(node scripts/qingzhou/check-upstream-release.mjs "${args[@]}")"
+          printf '%s\n' "$result_json"
+
+          should_sync="$(printf '%s' "$result_json" | jq -r '.shouldSync')"
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=$should_sync" >> "$GITHUB_OUTPUT"
+          fi
+
+  sync:
+    name: Sync upstream and verify
+    needs: [check]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.should_run == 'true' && needs.check.outputs.should_sync == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      synced_sha: ${{ steps.record_sha.outputs.sha }}
+      sync_status: ${{ steps.merge.outputs.status }}
+    steps:
+      - name: Checkout main with full history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Fetch upstream target commit
+        shell: bash
+        env:
+          TARGET_REF: ${{ needs.check.outputs.target_ref }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags https://github.com/pingdotgg/t3code.git "$TARGET_REF"
+
+      - name: Merge upstream while preserving Qingzhou workflows
+        id: merge
+        shell: bash
+        env:
+          TARGET_REF: ${{ needs.check.outputs.target_ref }}
+          TARGET_TAG: ${{ needs.check.outputs.target_tag }}
+        run: |
+          set -euo pipefail
+          set +e
+          node scripts/qingzhou/sync-upstream.mjs \
+            --target "$TARGET_REF" \
+            --label "$TARGET_TAG" \
+            --json-out "$RUNNER_TEMP/sync-result.json" \
+            --github-output
+          code=$?
+          set -e
+          if [[ "$code" -ne 0 && "$code" -ne 2 ]]; then
+            exit "$code"
+          fi
+
+      - name: Open or update merge conflict issue
+        if: steps.merge.outputs.status == 'conflict'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_REF: ${{ needs.check.outputs.target_ref }}
+          TARGET_TAG: ${{ needs.check.outputs.target_tag }}
+          SYNC_REASON: ${{ needs.check.outputs.reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ISSUE_TITLE="[Qingzhou] 上游同步存在合并冲突，需要人工介入"
+          CONFLICTS="$(jq -r '.conflictFiles[] | "- `" + . + "`"' "$RUNNER_TEMP/sync-result.json")"
+
+          cat > "$RUNNER_TEMP/conflict-issue.md" <<EOF
+          自动同步上游 \`pingdotgg/t3code\` 时发生合并冲突，本次同步已自动 \`git merge --abort\` 并中止发版，用户本机现有版本不受影响。
+
+          - **触发原因**：\`${SYNC_REASON}\`
+          - **目标上游版本 / Commit**：\`${TARGET_TAG:-n/a}\` (\`${TARGET_REF}\`)
+          - **工作流运行链接**：${RUN_URL}
+
+          ### 冲突文件清单
+          ${CONFLICTS}
+
+          请人工或由 AI 在本地合并上游并解决冲突后推送到 \`main\`。
+          EOF
+
+          EXISTING="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg title "$ISSUE_TITLE" '.[] | select(.title == $title) | .number' | head -n 1)"
+          if [[ -n "$EXISTING" ]]; then
+            gh issue comment "$EXISTING" --body-file "$RUNNER_TEMP/conflict-issue.md"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/conflict-issue.md"
+          fi
+
+          echo "::error::Upstream merge conflict detected; see issue for details."
+          exit 1
+
+      - name: Setup dependencies
+        if: steps.merge.outputs.status == 'merged'
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Resolve Playwright version
+        id: playwright_version
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Chromium for web browser tests
+        id: chromium_cache
+        if: steps.merge.outputs.status == 'merged'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright_version.outputs.version }}
+
+      - name: Install Chromium for web browser tests
+        if: steps.merge.outputs.status == 'merged' && steps.chromium_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+
+      - name: Install Chromium system dependencies
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        run: |
+          set -euo pipefail
+          browser="$(find "$HOME/.cache/ms-playwright" -name chrome-headless-shell -type f -print -quit)"
+          test -n "$browser"
+          if ldd "$browser" | grep '=> not found'; then
+            node apps/web/node_modules/playwright/cli.js install-deps chromium
+          fi
+
+      - name: Run Qingzhou core verification suite
+        id: verify_qingzhou
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        run: |
+          set -euo pipefail
+          vp run i18n:check
+          vp test run \
+            apps/desktop/src/app/DesktopApp.test.ts \
+            apps/desktop/src/app/DesktopAppIdentity.test.ts \
+            apps/desktop/src/app/DesktopClerk.test.ts \
+            apps/desktop/src/app/DesktopCliShim.test.ts \
+            apps/desktop/src/app/DesktopEnvironment.test.ts \
+            apps/desktop/src/app/DesktopUserData.test.ts \
+            scripts/apply-web-brand-assets.test.ts \
+            scripts/build-desktop-artifact.test.ts \
+            apps/server/src/persistence/SqlitePreMigrationBackup.test.ts \
+            apps/server/src/persistence/Migrations.test.ts \
+            apps/server/src/qingzhou/PersonalTodosStore.test.ts \
+            apps/server/src/qingzhou/PersonalTodosRoute.test.ts \
+            apps/web/src/components/personal-todos/PersonalTodoList.browser.test.tsx \
+            apps/web/src/components/chat/RecentTurnUsage.test.ts \
+            apps/web/src/components/chat/RecentTurnUsage.browser.test.tsx \
+            apps/web/src/components/chat/useUsageLimitsPanel.test.ts \
+            scripts/qingzhou/check-upstream-release.test.ts \
+            scripts/qingzhou/sync-upstream.test.ts
+
+      - name: Open or update verification failure issue
+        if: failure() && steps.merge.outputs.status == 'merged'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_REF: ${{ needs.check.outputs.target_ref }}
+          TARGET_TAG: ${{ needs.check.outputs.target_tag }}
+          SYNC_REASON: ${{ needs.check.outputs.reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ISSUE_TITLE="[Qingzhou] 上游同步后青舟定制测试失败，已中止发版"
+
+          cat > "$RUNNER_TEMP/test-failure-issue.md" <<EOF
+          上游 \`pingdotgg/t3code\` 合并未产生冲突，但青舟定制核心测试或 \`i18n:check\` 未通过。已中止推送 \`main\` 与 Windows 打包，不会发布坏包。
+
+          - **触发原因**：\`${SYNC_REASON}\`
+          - **目标上游版本 / Commit**：\`${TARGET_TAG:-n/a}\` (\`${TARGET_REF}\`)
+          - **工作流运行链接**：${RUN_URL}
+
+          请查看上方运行日志修复适配后重新触发同步打包。
+          EOF
+
+          EXISTING="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg title "$ISSUE_TITLE" '.[] | select(.title == $title) | .number' | head -n 1)"
+          if [[ -n "$EXISTING" ]]; then
+            gh issue comment "$EXISTING" --body-file "$RUNNER_TEMP/test-failure-issue.md"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/test-failure-issue.md"
+          fi
+
+      - name: Guard workflow isolation and push main
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        run: |
+          set -euo pipefail
+          workflow_diff="$(git diff --name-only HEAD~1 HEAD -- .github/workflows)"
+          if [[ -n "$workflow_diff" ]]; then
+            echo "::error::Merge commit unexpectedly modified .github/workflows: $workflow_diff"
+            exit 1
+          fi
+          git push origin HEAD:main
+
+      - name: Record synced commit SHA
+        id: record_sha
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build-win:
+    name: Build and Release Windows x64
+    needs: [check, sync]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.check.outputs.should_run == 'true' && (needs.sync.result == 'success' || needs.sync.result == 'skipped') }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.sync.outputs.synced_sha || github.sha }}
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+ and Node.js
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        env:
+          VP_DOWNLOAD_TIMEOUT: "120"
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+
+      - name: Resolve pnpm store path
+        id: pnpm_store
+        shell: pwsh
+        run: '"path=$(vp pm cache dir)" >> $env:GITHUB_OUTPUT'
+
+      - name: Cache pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm_store.outputs.path }}
+          key: qingzhou-win-pnpm-v1-${{ hashFiles('pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json') }}
+          restore-keys: |
+            qingzhou-win-pnpm-v1-
+
+      - name: Install workspace dependencies
+        shell: bash
+        run: vp install --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/web... --filter=@t3tools/scripts...
+
+      - name: Resolve staged install cache
+        id: stage_pnpm
+        shell: bash
+        run: |
+          echo "dir=$RUNNER_TEMP/desktop-stage-pnpm" >> "$GITHUB_OUTPUT"
+          echo "prefix=qingzhou-stage-pnpm-v1-win-x64-$(date -u +%G-%V)-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore staged install cache
+        id: stage_pnpm_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.stage_pnpm.outputs.dir }}
+          key: ${{ steps.stage_pnpm.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.stage_pnpm.outputs.prefix }}
+
+      - name: Mark staged install cache
+        shell: bash
+        run: mkdir -p "${{ steps.stage_pnpm.outputs.dir }}" && touch "$RUNNER_TEMP/desktop-stage-pnpm.marker"
+
+      - name: Cache resource monitor binary
+        id: resource_monitor_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: native/resource-monitor/target/x86_64-pc-windows-msvc/release/t3-resource-monitor.exe
+          key: qingzhou-resource-monitor-win-x64-${{ hashFiles('.cargo/config.toml', 'native/resource-monitor/Cargo.lock', 'native/resource-monitor/Cargo.toml', 'native/resource-monitor/build.rs', 'native/resource-monitor/src/**') }}
+
+      - name: Setup Rust toolchain
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Build resource monitor
+        if: steps.resource_monitor_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+
+      - name: Load public Clerk and Relay config from .env.example
+        shell: bash
+        run: |
+          set -euo pipefail
+          read_env_example() {
+            sed -n "s|^$1=||p" .env.example | tr -d '\r' | head -n 1
+          }
+          clerk_pk="$(read_env_example T3CODE_CLERK_PUBLISHABLE_KEY)"
+          clerk_jwt="$(read_env_example T3CODE_CLERK_JWT_TEMPLATE)"
+          clerk_oauth="$(read_env_example T3CODE_CLERK_CLI_OAUTH_CLIENT_ID)"
+          relay_url="$(read_env_example T3CODE_RELAY_URL)"
+
+          for key in clerk_pk clerk_jwt clerk_oauth relay_url; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing required public config $key in .env.example" >&2
+              exit 1
+            fi
+          done
+
+          {
+            echo "T3CODE_CLERK_PUBLISHABLE_KEY=$clerk_pk"
+            echo "T3CODE_CLERK_JWT_TEMPLATE=$clerk_jwt"
+            echo "T3CODE_CLERK_CLI_OAUTH_CLIENT_ID=$clerk_oauth"
+            echo "T3CODE_RELAY_URL=$relay_url"
+          } >> "$GITHUB_ENV"
+
+      - name: Resolve Qingzhou build version
+        id: release_meta
+        shell: bash
+        env:
+          RUN_STARTED_AT: ${{ github.run_started_at }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          base_version="$(node -p "require('./apps/desktop/package.json').version.replace(/[-+].*$/, '')")"
+          if [[ ! "$base_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid desktop package.json version: $base_version" >&2
+            exit 1
+          fi
+          build_date="$(node -e "const d = new Date(process.env.RUN_STARTED_AT || Date.now()); const pad = (n) => String(n).padStart(2, '0'); process.stdout.write(String(d.getUTCFullYear()) + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate()));")"
+          version="${base_version}-nightly.${build_date}.${RUN_NUMBER}"
+          tag="v${version}"
+          commit_sha="$(git rev-parse HEAD)"
+          short_sha="$(git rev-parse --short=12 HEAD)"
+          {
+            echo "base_version=$base_version"
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "release_name=Qingzhou (青舟) v${version}"
+            echo "commit_sha=$commit_sha"
+            echo "short_sha=$short_sha"
+          } >> "$GITHUB_OUTPUT"
+          echo "Resolved release version: $version ($tag @ $short_sha)"
+
+      - name: Align package versions and build desktop bundles
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.release_meta.outputs.version }}
+          T3CODE_TELEMETRY_CHANNEL: dev
+        run: |
+          set -euo pipefail
+          node scripts/update-release-package-versions.ts "$APP_VERSION"
+          vp run build:desktop
+
+      - name: Build unsigned Windows x64 NSIS artifact
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.release_meta.outputs.version }}
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          pnpm_config_cache_dir: ${{ steps.stage_pnpm.outputs.dir }}/cache
+          pnpm_config_store_dir: ${{ steps.stage_pnpm.outputs.dir }}/store
+          pnpm_config_prefer_offline: "true"
+        run: |
+          set -euo pipefail
+          stage_tmp="$RUNNER_TEMP/qingzhou-stage"
+          rm -rf "$stage_tmp"
+          mkdir -p "$stage_tmp"
+          stage_tmp_win="$(cygpath -w "$stage_tmp")"
+          TEMP="$stage_tmp_win" TMP="$stage_tmp_win" TMPDIR="$stage_tmp_win" \
+            vp run dist:desktop:artifact \
+              --platform win \
+              --target nsis \
+              --arch x64 \
+              --build-version "$APP_VERSION" \
+              --skip-build \
+              --keep-stage \
+              --verbose
+
+      - name: Check staged install cache for new content
+        id: stage_pnpm_changed
+        shell: bash
+        run: |
+          dir="${{ steps.stage_pnpm.outputs.dir }}"
+          new=$(find "$dir/cache/v12" "$dir/store/v11/files" -type f -newer "$RUNNER_TEMP/desktop-stage-pnpm.marker" 2>/dev/null | wc -l | tr -d ' ')
+          echo "Staged installs added $new cached files."
+          echo "changed=$([[ "$new" -gt 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Save staged install cache
+        if: steps.stage_pnpm_changed.outputs.changed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.stage_pnpm.outputs.dir }}
+          key: ${{ steps.stage_pnpm_cache.outputs.cache-primary-key }}
+
+      - name: Verify Windows artifact, updater config, and release files
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.release_meta.outputs.version }}
+          EXPECTED_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          unpacked="$(ls -d "$RUNNER_TEMP"/qingzhou-stage/t3code-desktop-win-stage-*/app/dist/win-unpacked | head -n 1)"
+          if [[ -z "$unpacked" || ! -d "$unpacked" ]]; then
+            echo "::error::Could not locate unpacked Windows build directory." >&2
+            exit 1
+          fi
+
+          if [[ ! -f "$unpacked/Qingzhou.exe" ]]; then
+            echo "::error::Missing Qingzhou.exe in $unpacked" >&2
+            exit 1
+          fi
+
+          node scripts/verify-windows-desktop-artifact.ts \
+            --app-dir "$(cygpath -w "$unpacked")" \
+            --arch x64 \
+            --build-version "$APP_VERSION" \
+            --verbose
+
+          app_update_yml="$unpacked/resources/app-update.yml"
+          if [[ ! -f "$app_update_yml" ]]; then
+            echo "::error::Missing $app_update_yml" >&2
+            exit 1
+          fi
+          echo "=== app-update.yml ==="
+          cat "$app_update_yml"
+
+          APP_UPDATE_YML="$(cygpath -w "$app_update_yml")" \
+          RELEASE_DIR="$(cygpath -w "$PWD/release")" \
+          node --input-type=module <<'EOF'
+          import * as fs from "node:fs";
+          import * as path from "node:path";
+
+          const version = process.env.APP_VERSION;
+          const [expectedOwner, expectedRepo] = (process.env.EXPECTED_REPO || "").split("/");
+          const appUpdate = fs.readFileSync(process.env.APP_UPDATE_YML, "utf8");
+
+          const mustContain = [
+            `owner: ${expectedOwner}`,
+            `repo: ${expectedRepo}`,
+            "channel: nightly",
+            "updaterCacheDirName: qingzhou-updater",
+          ];
+          for (const needle of mustContain) {
+            if (!appUpdate.includes(needle)) {
+              throw new Error(`app-update.yml missing expected entry: ${needle}`);
+            }
+          }
+          if (/publisherName/i.test(appUpdate)) {
+            throw new Error("Unsigned Qingzhou build must not contain publisherName in app-update.yml.");
+          }
+
+          const releaseDir = process.env.RELEASE_DIR;
+          const installerName = `Qingzhou-${version}-x64.exe`;
+          const blockmapName = `${installerName}.blockmap`;
+          const manifestName = "nightly.yml";
+          for (const fileName of [installerName, blockmapName, manifestName]) {
+            const fullPath = path.join(releaseDir, fileName);
+            if (!fs.existsSync(fullPath)) {
+              throw new Error(`Expected release asset missing: ${fullPath}`);
+            }
+          }
+
+          const nightlyYml = fs.readFileSync(path.join(releaseDir, manifestName), "utf8");
+          if (!nightlyYml.includes(`version: ${version}`) || !nightlyYml.includes(installerName)) {
+            throw new Error(`nightly.yml does not match version ${version} / ${installerName}:\n${nightlyYml}`);
+          }
+          console.log("Verified app-update.yml, nightly.yml, installer, and blockmap.");
+          EOF
+
+          MONITOR="$(cygpath -w "$unpacked/resources/resource-monitor/t3-resource-monitor.exe")" \
+          node --input-type=module <<'EOF'
+          import { spawn } from "node:child_process";
+
+          const monitor = spawn(process.env.MONITOR, { stdio: ["pipe", "pipe", "inherit"] });
+          monitor.stdout.setEncoding("utf8");
+          let output = "";
+          const exited = new Promise((resolve) => monitor.on("close", resolve));
+          const hello = await new Promise((resolve, reject) => {
+            monitor.on("error", reject);
+            monitor.on("close", () => reject(new Error(`Resource monitor exited before hello: ${output}`)));
+            monitor.stdout.on("data", (chunk) => {
+              output += chunk;
+              const end = output.indexOf("\n");
+              if (end !== -1) resolve(JSON.parse(output.slice(0, end)));
+            });
+          });
+          if (hello.type !== "hello" || hello.arch !== "x86_64") {
+            throw new Error(`Unexpected resource monitor hello: ${JSON.stringify(hello)}`);
+          }
+          const send = (message) =>
+            monitor.stdin.write(`${JSON.stringify({ version: hello.version, ...message })}\n`);
+          send({ type: "configure", rootPid: process.pid, sampleIntervalMs: 1000 });
+          send({ type: "sampleNow", requestId: "verify" });
+          monitor.stdin.end();
+          const exitCode = await exited;
+          const sample = output
+            .split("\n")
+            .filter((line) => line.trim())
+            .map((line) => JSON.parse(line))
+            .find((message) => message.requestId === "verify");
+          if (exitCode !== 0 || sample?.type !== "snapshot" || !sample.processes.some((p) => p.pid === process.pid)) {
+            throw new Error(`Resource monitor smoke test failed (exit ${exitCode}): ${output}`);
+          }
+          console.log(`Resource monitor sampled ${sample.scannedProcessCount} processes.`);
+          EOF
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_VERSION: ${{ steps.release_meta.outputs.version }}
+          RELEASE_TAG: ${{ steps.release_meta.outputs.tag }}
+          RELEASE_NAME: ${{ steps.release_meta.outputs.release_name }}
+          COMMIT_SHA: ${{ steps.release_meta.outputs.commit_sha }}
+          SHORT_SHA: ${{ steps.release_meta.outputs.short_sha }}
+          SYNC_REASON: ${{ needs.check.outputs.reason }}
+          UPSTREAM_TARGET_TAG: ${{ needs.check.outputs.target_tag }}
+          UPSTREAM_TARGET_REF: ${{ needs.check.outputs.target_ref }}
+        run: |
+          set -euo pipefail
+          installer="release/Qingzhou-${APP_VERSION}-x64.exe"
+          blockmap="release/Qingzhou-${APP_VERSION}-x64.exe.blockmap"
+          manifest="release/nightly.yml"
+
+          cat > release-notes.md <<EOF
+          > **非官方个人定制声明（MIT）**：**青舟（Qingzhou）** 是基于开源项目 [pingdotgg/t3code](https://github.com/pingdotgg/t3code)（MIT License）的独立命名个人定制构建，与 T3 Tools, Inc. 无任何隶属或官方合作关系。
+
+          ### 构建信息
+          - **版本号**：\`${APP_VERSION}\`
+          - **构建提交**：\`${SHORT_SHA}\` (\`${COMMIT_SHA}\`)
+          - **触发来源**：\`${SYNC_REASON}\`
+          - **本次同步上游**：\`${UPSTREAM_TARGET_TAG:-未合并新上游}\`${UPSTREAM_TARGET_REF:+ (\`${UPSTREAM_TARGET_REF}\`)}
+
+          ### 安装与更新说明
+          - Windows x64 安装包默认路径为 \`D:\Apps\Qingzhou\`（可自选目录），与官方原版隔离并存。
+          - 本安装包未附加商业代码签名，首次安装时若出现 Windows SmartScreen 提示请点击「仍要运行」；安装后支持应用内自动检查、下载并重启更新。
+          EOF
+
+          gh release create "$RELEASE_TAG" \
+            --target "$COMMIT_SHA" \
+            --title "$RELEASE_NAME" \
+            --notes-file release-notes.md \
+            --prerelease \
+            --latest=false \
+            --draft \
+            "$installer" \
+            "$blockmap" \
+            "$manifest"
+
+          gh release edit "$RELEASE_TAG" --draft=false
