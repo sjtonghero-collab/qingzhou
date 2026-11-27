@@ -21,8 +21,10 @@ import {
   readResponseSubagents,
   useAssistantMessageText,
   useProject,
+  useQuietThreadProjection,
   useQuietThreadShell,
 } from "../../state/entities";
+import { RecentTurnUsage, readTurnSubagentUsage } from "./RecentTurnUsage";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
@@ -247,6 +249,9 @@ function AssistantMessageMeta({
       {!message.streaming && message.text.trim() ? (
         <AssistantTodoButton key={message.id} message={message} />
       ) : null}
+      {!message.streaming && projectedItem?.item.providerTurnId ? (
+        <AssistantTurnUsage providerTurnId={projectedItem.item.providerTurnId} />
+      ) : null}
       {!message.streaming && (
         <SharedTooltipTrigger
           render={<p className="text-muted-foreground text-xs tabular-nums" />}
@@ -283,6 +288,16 @@ function AssistantTodoButton({ message }: { message: ChatMessage }) {
       source={{ title, href }}
     />
   );
+}
+
+function AssistantTurnUsage({ providerTurnId }: { providerTurnId: string }) {
+  const ctx = use(TimelineRowCtx);
+  const thread = useQuietThreadProjection(ctx.threadRef);
+  const turn = thread?.projection.providerTurns.find(
+    (candidate) => candidate.id === providerTurnId,
+  );
+  const subagentUsage = readTurnSubagentUsage(ctx.threadRef, thread?.projection, turn);
+  return <RecentTurnUsage turn={turn} subagentUsage={subagentUsage} />;
 }
 
 function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemId: TurnItemId }) {

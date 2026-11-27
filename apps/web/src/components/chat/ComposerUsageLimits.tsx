@@ -47,6 +47,35 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
   );
 }
 
+export function ComposerUsageLimitsButton({
+  remaining,
+  onClick,
+}: {
+  readonly remaining?: number | undefined;
+  readonly onClick: () => void;
+}) {
+  const gt = useGT();
+  const validRemaining =
+    typeof remaining === "number" && Number.isFinite(remaining)
+      ? Math.max(0, Math.min(100, Math.round(remaining)))
+      : undefined;
+  return (
+    <Button
+      type="button"
+      size={validRemaining === undefined ? "icon-xs" : "xs"}
+      variant="ghost-muted"
+      aria-label={gt("Usage limits")}
+      title={gt("Usage limits")}
+      onClick={onClick}
+    >
+      <GaugeIcon />
+      {validRemaining === undefined ? null : (
+        <span className="tabular-nums">{validRemaining}%</span>
+      )}
+    </Button>
+  );
+}
+
 export function usageLimitsBannerItem(
   id: string,
   report: UsageLimitsReport,

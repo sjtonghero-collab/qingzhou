@@ -228,16 +228,43 @@ export function LimitWindows({
   readonly compact?: boolean;
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
+  if (compact) {
+    return (
+      <div className="flex flex-col gap-1 text-xs" data-usage-limits-compact="true">
+        {windows.map((window) => {
+          const remaining = remainingPercent(window);
+          const resetsIn = formatResetsIn(window, now, m);
+          const resetsAt = window.resetsAt
+            ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
+            : null;
+          const resetText =
+            resetsIn && resetsAt
+              ? `${resetsIn} · ${resetsAt}`
+              : (resetsIn ?? (resetsAt ? gt("Resets {resetsAt}", { resetsAt }) : null));
+          return (
+            <div key={window.id} className="flex items-baseline justify-between gap-3">
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="truncate text-muted-foreground">{window.label}</span>
+                <span className="shrink-0 font-medium text-foreground tabular-nums">
+                  {gt("{remaining}% left", { remaining })}
+                </span>
+              </span>
+              {resetText ? (
+                <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
+                  {resetText}
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
   return (
-    <div
-      className={
-        compact
-          ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
-          : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
-      }
-    >
+    <div className="grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1">
       {windows.map((window) => {
         const pace = paceOf(window, now);
         const resetsIn = formatResetsIn(window, now, m);

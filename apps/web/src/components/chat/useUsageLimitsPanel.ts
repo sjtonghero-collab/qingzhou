@@ -5,12 +5,41 @@ import type {
   ProviderInstanceId,
   ServerProvider,
   UsageLimitSourceSnapshots,
+  UsageLimitsReport,
 } from "@t3tools/contracts";
-import { collectProviderUsageLimits, hasProviderUsageLimits } from "@t3tools/shared/usageLimits";
+import {
+  collectProviderUsageLimits,
+  hasProviderUsageLimits,
+  remainingPercent,
+} from "@t3tools/shared/usageLimits";
 import { useState } from "react";
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { toastManager } from "../ui/toast";
 import { usageLimitsBannerItem } from "./ComposerUsageLimits";
+
+const FIVE_HOUR_WINDOW_MINS = 5 * 60;
+
+export function resolveCompactFiveHourRemaining(
+  report: UsageLimitsReport | null,
+  providerInstanceId: ProviderInstanceId | null,
+  now: number,
+): number | undefined {
+  if (report === null || providerInstanceId === null) return undefined;
+  const account = report.accounts.find((item) => item.instanceId === providerInstanceId);
+  if (!account || account.limits.unavailable) return undefined;
+  const remainingPercents = account.limits.windows.flatMap((window) => {
+    if (window.windowDurationMins !== FIVE_HOUR_WINDOW_MINS) return [];
+    if (typeof window.usedPercent !== "number" || !Number.isFinite(window.usedPercent)) return [];
+    if (window.resetsAt !== undefined) {
+      const resetAt = Date.parse(window.resetsAt);
+      if (!Number.isFinite(resetAt) || resetAt <= now) return [];
+    }
+    const percent = remainingPercent(window);
+    return Number.isFinite(percent) ? [percent] : [];
+  });
+  return remainingPercents.length > 0 ? Math.min(...remainingPercents) : undefined;
+}
 
 /** Keep opened data live. Retain hidden panels during reconnect; clear when quota-spending work resumes. */
 export function useUsageLimitsPanel(input: {
@@ -34,6 +63,8 @@ export function useUsageLimitsPanel(input: {
     sources,
   } = input;
   const messages = useMessages();
+  const nowMinute = useNowMinute();
+  const now = Date.parse(`${nowMinute}:00Z`);
   const [panel, setPanel] = useState<{
     readonly key: string;
     readonly threadKey: string;
@@ -42,10 +73,12 @@ export function useUsageLimitsPanel(input: {
   if (panel !== null && panelKey !== null && panel.key !== panelKey) {
     setPanel(null);
   }
-  const report =
-    panel !== null && panelKey !== null && panel.key === panelKey && providerInstanceId !== null
-      ? collectProviderUsageLimits(providerInstanceId, providers, sources, panel.now, model)
+  const selectedReport =
+    panelKey !== null && providerInstanceId !== null
+      ? collectProviderUsageLimits(providerInstanceId, providers, sources, now, model)
       : null;
+  const remaining = resolveCompactFiveHourRemaining(selectedReport, providerInstanceId, now);
+  const report = panel !== null && panel.key === panelKey ? selectedReport : null;
   const banner =
     report !== null && panel !== null
       ? // A fresh id per opening: the stack keeps the last dismissed id as "exiting".
@@ -62,13 +95,13 @@ export function useUsageLimitsPanel(input: {
     providerDriver !== null && hasProviderUsageLimits(providerDriver, providers, sources);
 
   const open = useStableCallback(() => {
-    const now = Date.now();
+    const openNow = Date.now();
     const nextReport =
       providerInstanceId !== null && panelKey !== null
-        ? collectProviderUsageLimits(providerInstanceId, providers, sources, now, model)
+        ? collectProviderUsageLimits(providerInstanceId, providers, sources, openNow, model)
         : null;
     if (nextReport && panelKey !== null) {
-      setPanel({ key: panelKey, threadKey, now });
+      setPanel({ key: panelKey, threadKey, now: openNow });
       return true;
     }
     setPanel(null);
@@ -85,5 +118,5 @@ export function useUsageLimitsPanel(input: {
     ),
   );
 
-  return { banner, offered, open, clearFor };
+  return { banner, offered, remaining, open, clearFor };
 }

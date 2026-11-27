@@ -5,16 +5,10 @@ import type {
   ServerProviderUsageWindow,
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
-import {
-  type LimitPace,
-  type LimitPoolWindow,
-  paceOf,
-  paceRemainingPercent,
-  remainingPercent,
-} from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { type LimitPoolWindow, remainingPercent } from "@t3tools/shared/usageLimits";
+import { formatDuration, formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -33,12 +27,6 @@ import {
   resolveThreadHttpQuotas,
 } from "./ThreadDetailsUsage.logic";
 
-const PACE_LABEL: Record<LimitPace, string> = {
-  ahead: msg("Ahead of pace"),
-  on: msg("On pace"),
-  under: msg("Under pace"),
-};
-
 export interface ThreadDetailsUsageInput {
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
@@ -55,7 +43,7 @@ function limitTone(left: number): UsageTone {
   return null;
 }
 
-/** The selected provider's limit windows. Each row reads as room left and opens the usage page. */
+/** The selected provider's limit windows in a clean two-line text layout. Clicking opens the usage page. */
 export function ThreadDetailsUsage({
   providerInstanceId,
   model,
@@ -75,7 +63,7 @@ export function ThreadDetailsUsage({
       title={gt("Usage limits")}
       showHeading={false}
     >
-      <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-3 text-xs">
+      <div className="flex flex-col text-xs">
         {resolved?.kind === "pool"
           ? resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
           : resolved &&
@@ -102,13 +90,12 @@ function InstanceRows({
   const notice = limitsNotice(limits, m);
   if (notice) {
     return (
-      <UsageRow
+      <CleanLimitRow
         label={gt("Limits", { $context: "usage limits row label" })}
-        fill={null}
-        tone={null}
         value={gt("Unavailable")}
+        tone={null}
+        mutedValue
         tooltip={<span className="text-foreground">{notice}</span>}
-        opensUsage
       />
     );
   }
@@ -195,29 +182,21 @@ function LimitRow({
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
-  const pace = paceOf(window, now);
-  const timeLeft = paceRemainingPercent(window, now);
   const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
+  const resetSummary = formatResetsIn(window, now, m);
   return (
-    <UsageRow
+    <CleanLimitRow
       label={window.label}
-      fill={left}
-      tone={limitTone(left)}
-      tick={timeLeft}
       value={`${left}%`}
       ariaValue={gt("{left}% left", { left })}
-      opensUsage
+      tone={limitTone(left)}
+      detail={resetSummary}
       tooltip={
         <>
           <span className="text-foreground">
             {gt("{label}: {left}% left", { label: window.label, left })}
           </span>
           {accountLabel ? <span className="text-muted-foreground">{accountLabel}</span> : null}
-          {pace && timeLeft !== null ? (
-            <span className="text-muted-foreground">
-              {m(PACE_LABEL[pace])} · {gt("{timeLeft}% of the window left", { timeLeft })}
-            </span>
-          ) : null}
           {window.resetsAt && resetsAt > now ? (
             <span className="text-muted-foreground">
               {gt("Resets in {duration} · {time}", {
@@ -249,15 +228,14 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
           time: formatUpcomingTimestamp(resetsAt, timestampFormat, now, undefined, m),
         }
       : null;
+  const detail = next ? formatResetsIn(next.member.window, now, m) : null;
   return (
-    <UsageRow
+    <CleanLimitRow
       label={window.label}
-      fill={left}
-      tone={limitTone(left)}
-      tick={window.paceRemainingPercent}
       value={`${left}%`}
       ariaValue={gt("{left}% left", { left })}
-      opensUsage
+      tone={limitTone(left)}
+      detail={detail}
       tooltip={
         <>
           <span className="text-foreground">
@@ -269,9 +247,6 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
                 })
               : gt("{label}: {left}% left", { label: window.label, left })}
           </span>
-          {window.pace ? (
-            <span className="text-muted-foreground">{m(PACE_LABEL[window.pace])}</span>
-          ) : null}
           {next && reset ? (
             <span className="text-muted-foreground">
               {accounts > 1
@@ -293,7 +268,68 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   );
 }
 
-/** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
+function CleanLimitRow({
+  label,
+  value,
+  ariaValue = value,
+  tone,
+  detail = null,
+  mutedValue = false,
+  tooltip,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly ariaValue?: string;
+  readonly tone: UsageTone;
+  readonly detail?: string | null;
+  readonly mutedValue?: boolean;
+  readonly tooltip: ReactNode;
+}) {
+  const gt = useGT();
+  const rowProps = {
+    "aria-label": gt("{label}: {value}", { label, value: ariaValue }),
+    className: cn(
+      "group flex h-6 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 outline-none hover:bg-black/[0.035] active:bg-black/[0.06] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]",
+    ),
+  };
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Link to="/usage" {...rowProps} />}>
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
+            {label}
+          </span>
+          <span
+            className={cn(
+              "shrink-0 font-medium tabular-nums",
+              tone === "error"
+                ? "text-error-foreground"
+                : tone === "warning"
+                  ? "text-warning-foreground"
+                  : mutedValue
+                    ? "text-muted-foreground"
+                    : "text-foreground/85",
+            )}
+          >
+            {value}
+          </span>
+        </span>
+        {detail ? (
+          <span className="truncate text-end text-muted-foreground tabular-nums">{detail}</span>
+        ) : null}
+      </TooltipTrigger>
+      {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
+      <TooltipPopup side="left" sideOffset={16}>
+        <div className="flex flex-col gap-0.5">
+          {tooltip}
+          <span className="text-muted-foreground">{gt("Open usage")}</span>
+        </div>
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** One label, hairline, and value row; the whole row opens the details tooltip. */
 function UsageRow({
   label,
   fill,
@@ -303,7 +339,6 @@ function UsageRow({
   ariaValue = value,
   tooltip,
   muted = false,
-  opensUsage = false,
 }: {
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
@@ -315,30 +350,22 @@ function UsageRow({
   readonly ariaValue?: string;
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
-  readonly opensUsage?: boolean;
 }) {
   const gt = useGT();
   const rowProps = {
     "aria-label": gt("{label}: {value}", { label, value: ariaValue }),
-    className: cn(
-      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-      opensUsage
-        ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
-        : "cursor-default",
-    ),
+    className:
+      "col-span-3 grid h-6 cursor-default grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
   };
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
-        }
-      >
-        <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
-          {label}
-        </span>
+      <TooltipTrigger render={<div tabIndex={0} {...rowProps} />}>
+        <span className="max-w-28 truncate text-muted-foreground">{label}</span>
         {fill !== null ? (
-          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+          <span
+            data-usage-bar="true"
+            className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20"
+          >
             {fill > 0 ? (
               <span
                 className={cn(
@@ -357,6 +384,7 @@ function UsageRow({
             {tick !== null ? (
               <span
                 aria-hidden
+                data-pace-tick="true"
                 className="absolute -top-[3px] h-[9px] w-px -translate-x-1/2 bg-foreground/75"
                 style={{ left: `clamp(0.5px, ${tick}%, calc(100% - 0.5px))` }}
               />
@@ -382,10 +410,7 @@ function UsageRow({
       </TooltipTrigger>
       {/* Rows sit 8px inside the card; clear its edge instead of overlapping it. */}
       <TooltipPopup side="left" sideOffset={16}>
-        <div className="flex flex-col gap-0.5">
-          {tooltip}
-          {opensUsage ? <span className="text-muted-foreground">{gt("Open usage")}</span> : null}
-        </div>
+        <div className="flex flex-col gap-0.5">{tooltip}</div>
       </TooltipPopup>
     </Tooltip>
   );
