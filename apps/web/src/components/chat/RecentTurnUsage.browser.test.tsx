@@ -152,12 +152,12 @@ it("renders 5h remaining percentage without '5h' label and shows clean two-line 
   expect(bannerBody?.querySelector("svg")).toBeNull();
   expect(bannerBody?.textContent).not.toMatch(/pace|even spending/i);
 
-  // Clean session details usage section: clean text rows without bar/tick/pace
+  // Clean session details usage section: compact 5h/Wk table without bar/tick/pace
   const detailsUsage = screen.container.querySelector("[data-testid='details-usage']");
   expect(detailsUsage).not.toBeNull();
-  expect(detailsUsage?.textContent).toContain("Session");
+  expect(detailsUsage?.textContent).toContain("5h");
   expect(detailsUsage?.textContent).toContain("64%");
-  expect(detailsUsage?.textContent).toContain("Weekly");
+  expect(detailsUsage?.textContent).toContain("Wk");
   expect(detailsUsage?.textContent).toContain("78%");
   expect(detailsUsage?.querySelector("[data-usage-bar]")).toBeNull();
   expect(detailsUsage?.querySelector("[data-pace-tick]")).toBeNull();

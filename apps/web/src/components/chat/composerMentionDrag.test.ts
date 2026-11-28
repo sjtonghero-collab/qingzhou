@@ -1,8 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 
 import {
+  COMPOSER_ARTIFACT_IMAGE_DRAG_TYPE,
   COMPOSER_MENTION_DRAG_TYPE,
+  COMPOSER_TODO_DRAG_TYPE,
   type ComposerMentionDropHost,
+  encodeArtifactImageDragPayload,
+  formatPersonalTodoDragText,
   makeComposerMentionDragHandlers,
 } from "./composerMentionDrag.ts";
 
@@ -74,5 +78,51 @@ describe("makeComposerMentionDragHandlers", () => {
     const { event } = makeDragEvent();
     handlers.onDragOver(event);
     expect(event.dataTransfer.dropEffect).toBe("move");
+  });
+
+  it("claims and inserts personal to-do drags without adding a trailing mention space", () => {
+    const { host, log } = makeHost();
+    const handlers = makeComposerMentionDragHandlers(host);
+    const todoPayload = formatPersonalTodoDragText({ title: "Reconcile monthly ledger" }, [
+      { title: "Check November returns" },
+      { title: "Verify freight deductions" },
+    ]);
+    const { event, calls } = makeDragEvent({
+      format: COMPOSER_TODO_DRAG_TYPE,
+      mention: todoPayload,
+    });
+    handlers.onDragOver(event);
+    handlers.onDrop(event);
+
+    expect(calls).toContain("preventDefault");
+    expect(log).toEqual([
+      "active:true",
+      "active:false",
+      "insert:Reconcile monthly ledger\n- Check November returns\n- Verify freight deductions",
+    ]);
+  });
+
+  it("claims and routes artifact image drags to insertArtifactImage", () => {
+    const received: Array<{ url: string; name: string }> = [];
+    const { host, log } = makeHost();
+    const handlers = makeComposerMentionDragHandlers({
+      ...host,
+      insertArtifactImage: (payload) => {
+        received.push({ url: payload.url, name: payload.name });
+      },
+    });
+    const { event } = makeDragEvent({
+      format: COMPOSER_ARTIFACT_IMAGE_DRAG_TYPE,
+      mention: encodeArtifactImageDragPayload({
+        url: "blob:preview-v2",
+        name: "preview-v2.png",
+        fallbackMention: "[preview-v2.png](preview-v2.png)",
+      }),
+    });
+    handlers.onDragOver(event);
+    handlers.onDrop(event);
+
+    expect(log).toEqual(["active:true", "active:false"]);
+    expect(received).toEqual([{ url: "blob:preview-v2", name: "preview-v2.png" }]);
   });
 });

@@ -13,6 +13,11 @@ import { observeResize } from "~/lib/observeResize";
 import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
+import {
+  HtmlRenderAnnotateOverlay,
+  HtmlRenderAnnotateToolbar,
+  useHtmlRenderAnnotations,
+} from "./HtmlRenderAnnotateControls";
 
 export function HtmlRenderDialog(props: {
   readonly src: string;
@@ -34,6 +39,7 @@ export function HtmlRenderDialog(props: {
     });
   };
   const [contentHeight, setContentHeight] = useState<number>();
+  const annotator = useHtmlRenderAnnotations({ title, threadRef: props.threadRef });
   // Zoom divides the page's layout width, so the page reflows to fill the card
   // at every level, and the frame is as tall as the page so only the card scrolls.
   const height = htmlRenderFrameHeight(props.htmlRender, width / zoom, contentHeight);
@@ -49,17 +55,30 @@ export function HtmlRenderDialog(props: {
         <DialogTitle className="sr-only">{gt("Expanded {title} preview", { title })}</DialogTitle>
         {/* 1144px is the widest the server measures a page; pages are written for the reply column and stretch badly beyond it. */}
         <div className="relative w-[min(92vw,1176px)]">
-          <Button
-            ref={closeButtonRef}
-            aria-label={gt("Close")}
-            size="icon-xs"
-            variant="media-close"
-            className="absolute right-0 -top-10 z-20"
-            onClick={props.onClose}
-          >
-            <XIcon />
-          </Button>
-          <div className="max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
+          <div className="absolute right-0 -top-10 z-20 flex items-center gap-1.5">
+            {annotator.canAnnotate ? (
+              <HtmlRenderAnnotateToolbar
+                annotateMode={annotator.annotateMode}
+                count={annotator.annotations.length}
+                onToggle={annotator.toggleAnnotateMode}
+                onSend={() => {
+                  if (annotator.sendToComposer()) {
+                    props.onClose();
+                  }
+                }}
+              />
+            ) : null}
+            <Button
+              ref={closeButtonRef}
+              aria-label={gt("Close")}
+              size="icon-xs"
+              variant="media-close"
+              onClick={props.onClose}
+            >
+              <XIcon />
+            </Button>
+          </div>
+          <div className="relative max-h-[min(86vh,calc(100vh-160px))] overflow-y-auto overscroll-contain rounded-lg bg-background p-4 shadow-2xl ring-1 ring-border/70">
             <div ref={measureBox}>
               <div style={{ zoom, height }}>
                 <HtmlRenderDocument
@@ -67,10 +86,23 @@ export function HtmlRenderDialog(props: {
                   title={title}
                   threadRef={props.threadRef}
                   className="block size-full"
+                  annotateMode={annotator.annotateMode}
+                  annotatePins={annotator.pins}
+                  onAnnotatePick={annotator.handleElementPick}
                   onContentHeight={setContentHeight}
                 />
               </div>
             </div>
+            <HtmlRenderAnnotateOverlay
+              annotateMode={annotator.annotateMode}
+              pendingPick={annotator.pendingPick}
+              draftComment={annotator.draftComment}
+              annotations={annotator.annotations}
+              onChangeComment={annotator.setDraftComment}
+              onCommit={annotator.commitPendingPick}
+              onCancelPick={() => annotator.setPendingPick(null)}
+              onRemoveAnnotation={annotator.removeAnnotation}
+            />
           </div>
           <div className="mt-2 flex min-w-0 items-center justify-center gap-3 text-xs text-white/80">
             <span className="truncate">{title}</span>

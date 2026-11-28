@@ -1,4 +1,4 @@
-import { useLocation, useRouter } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import { cn, randomUUID } from "~/lib/utils";
 import { useGT, T, Var } from "gt-react";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -6,17 +6,17 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  GripVerticalIcon,
   ListPlusIcon,
   ListTodoIcon,
-  MessageSquareIcon,
   PlusIcon,
   XIcon,
 } from "lucide-react";
 
+import { COMPOSER_TODO_DRAG_TYPE, formatPersonalTodoDragText } from "../chat/composerMentionDrag";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
-import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   addTodo,
   listTodos,
@@ -101,7 +101,6 @@ export function PersonalTodoList({
   topSlot,
 }: PersonalTodoListProps) {
   const gt = useGT();
-  const router = useRouter({ warn: false });
   const currentPathname = useLocation({
     select: (location) => location.pathname,
   });
@@ -151,25 +150,38 @@ export function PersonalTodoList({
   const completedCount = visibleTodos.filter((todo) => todo.completed).length;
 
   function renderRow(todo: PersonalTodo) {
-    const link = normalizeTodoThreadUrl(todo.threadUrl);
-    const showConversationLink = link !== null && link !== currentPathname;
-    const publicHref =
-      showConversationLink && router ? router.history.createHref(link) : (link ?? undefined);
-    const isCurrentProject =
-      !project &&
-      !todo.parentId &&
-      defaultProject !== undefined &&
-      todo.projectKey === defaultProject.key;
+    const isEditingRow = editing?.id === todo.id;
+    const incompleteSubtasks = !todo.parentId
+      ? (rowsByParent.get(todo.id) ?? []).filter((child) => !child.completed)
+      : [];
+    const dragText = formatPersonalTodoDragText(todo, incompleteSubtasks);
 
     return (
-      <div className="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted/45">
+      <div
+        draggable={!isEditingRow && dragText.length > 0}
+        onDragStart={(event) => {
+          if (isEditingRow || dragText.length === 0) {
+            event.preventDefault();
+            return;
+          }
+          event.dataTransfer.effectAllowed = "copyMove";
+          event.dataTransfer.setData(COMPOSER_TODO_DRAG_TYPE, dragText);
+          event.dataTransfer.setData("text/plain", dragText);
+        }}
+        className={cn(
+          "group flex items-center gap-1.5 rounded-md px-1 py-1 hover:bg-muted/45",
+          !isEditingRow && "cursor-grab active:cursor-grabbing",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="inline-flex shrink-0 text-muted-foreground/45 transition-colors group-hover:text-muted-foreground"
+        >
+          <GripVerticalIcon className="size-3" />
+        </span>
         <label className="relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center">
           <input
-            aria-label={
-              todo.projectName && !project && !todo.parentId
-                ? `${todo.title} ${todo.projectName}`
-                : todo.title
-            }
+            aria-label={todo.title}
             className="peer sr-only"
             type="checkbox"
             checked={todo.completed}
@@ -191,7 +203,7 @@ export function PersonalTodoList({
           </span>
         </label>
         <div className="min-w-0 flex-1">
-          {editing?.id === todo.id ? (
+          {isEditingRow ? (
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -256,59 +268,9 @@ export function PersonalTodoList({
               >
                 {todo.title}
               </span>
-              {!project && !todo.parentId && todo.projectName ? (
-                <span
-                  className={cn(
-                    "max-w-20 shrink-0 truncate rounded px-1.5 py-0.5 text-3xs font-medium leading-none",
-                    isCurrentProject ? "bg-info/15 text-info" : "bg-muted/80 text-muted-foreground",
-                  )}
-                >
-                  {todo.projectName}
-                </span>
-              ) : null}
             </button>
           )}
         </div>
-        {showConversationLink ? (
-          <SharedTooltipTrigger
-            label={gt("Open conversation")}
-            render={
-              <a
-                className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-                href={publicHref}
-                aria-label={gt("Open conversation")}
-                onClick={(event) => {
-                  if (
-                    !router ||
-                    event.defaultPrevented ||
-                    event.button !== 0 ||
-                    event.metaKey ||
-                    event.ctrlKey ||
-                    event.shiftKey ||
-                    event.altKey
-                  ) {
-                    return;
-                  }
-                  event.preventDefault();
-                  setOpen(false);
-                  void router.navigate({
-                    href: link,
-                    ...(link.includes("#assistant-citation=")
-                      ? {
-                          state: (previous) => ({
-                            ...previous,
-                            assistantCitationActivation: randomUUID(),
-                          }),
-                        }
-                      : {}),
-                  });
-                }}
-              />
-            }
-          >
-            <MessageSquareIcon className="size-3.5" aria-hidden="true" />
-          </SharedTooltipTrigger>
-        ) : null}
         {!todo.parentId ? (
           <Button
             size="icon-micro"

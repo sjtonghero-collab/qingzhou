@@ -9,6 +9,9 @@ import {
 import {
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,
+  type HtmlRenderAnnotatePin,
+  htmlRenderAnnotateModeMessage,
+  type HtmlRenderElementPick,
   isFilePreviewScrollRestored,
   readFilePreviewScroll,
   type HtmlRenderShortcut,
@@ -18,6 +21,7 @@ import {
   htmlRenderThemeMessage,
   htmlRenderResult,
   readHtmlRenderContentHeight,
+  readHtmlRenderElementPick,
   readHtmlRenderImageRequest,
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
@@ -310,6 +314,9 @@ export function HtmlRenderDocument(props: {
   readonly containScroll?: boolean | undefined;
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
+  readonly annotateMode?: boolean | undefined;
+  readonly annotatePins?: ReadonlyArray<HtmlRenderAnnotatePin> | undefined;
+  readonly onAnnotatePick?: ((pick: HtmlRenderElementPick) => void) | undefined;
 }) {
   const theme = useHtmlRenderTheme();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -359,6 +366,16 @@ export function HtmlRenderDocument(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- posts allowed and blocked shortcuts to the sandboxed iframe's window
   useEffect(postShortcuts, [blocked, shortcuts]);
+  const annotateEnabled = props.annotateMode === true;
+  const annotatePins = props.annotatePins ?? [];
+  const postAnnotateMode = () => {
+    frameRef.current?.contentWindow?.postMessage(
+      htmlRenderAnnotateModeMessage(annotateEnabled, annotatePins),
+      "*",
+    );
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs schematic element-annotation mode and pins into the sandboxed iframe
+  useEffect(postAnnotateMode, [annotateEnabled, annotatePins]);
   // Pages can forge key/code pairs; reject pairs matching other bindings and require named keys to match the
   // shortcut.
   const isShortcut = useEffectEvent(
@@ -415,6 +432,11 @@ export function HtmlRenderDocument(props: {
       props.onContentHeight?.(height);
       return;
     }
+    const elementPick = readHtmlRenderElementPick(event.data);
+    if (elementPick !== undefined) {
+      props.onAnnotatePick?.(elementPick);
+      return;
+    }
     if (document.activeElement !== frame || navigator.userActivation?.isActive === false) return;
     const linkRequest = readHtmlRenderLinkRequest(event.data);
     if (linkRequest !== undefined) {
@@ -463,6 +485,7 @@ export function HtmlRenderDocument(props: {
           // Covers a theme change that landed while the page was loading.
           postTheme();
           postShortcuts();
+          postAnnotateMode();
         }}
         // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
         className={cn("border-0 scheme-light", props.className)}

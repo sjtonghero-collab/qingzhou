@@ -325,6 +325,8 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { HeaderQuotaCapsules } from "./chat/HeaderQuotaCapsules";
+import { ThreadSessionStatsDock } from "./chat/ThreadSessionStatsDock";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -3627,6 +3629,14 @@ export default function ChatView(props: ChatViewProps) {
                 ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+              rightSlot={
+                <HeaderQuotaCapsules
+                  providerInstanceId={activeProviderInstanceId}
+                  model={activeUsageModel}
+                  providers={providerStatuses}
+                  sources={serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES}
+                />
+              }
             />
           </header>
         )}
@@ -4043,6 +4053,9 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </ComposerSurface.Host>
                         <div className="min-h-0">
+                          {isServerThread && !isDraftHeroState ? (
+                            <ThreadSessionStatsDock projection={serverProjection} />
+                          ) : null}
                           <div
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                             className="relative z-0"

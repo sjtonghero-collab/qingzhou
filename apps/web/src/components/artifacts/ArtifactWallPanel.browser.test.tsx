@@ -293,7 +293,7 @@ describe("ThreadDetailsArtifactsView", () => {
 
     // Switching to All reveals artifacts from earlier turns as well.
     await scopeGroup.getByRole("button", { name: /^All/ }).click();
-    await expect.element(screen.getByText("v17.png")).toBeVisible();
+    await expect.element(screen.getByText("v17.png").first()).toBeVisible();
     await expect.element(screen.getByText("App.tsx")).toBeVisible();
     await expect.element(screen.getByText("Qingzhou v2 Release")).toBeVisible();
 
@@ -334,11 +334,11 @@ describe("ThreadDetailsArtifactsView", () => {
     await expect.element(screen.getByText("v17.png")).not.toBeInTheDocument();
 
     await filterGroup.getByRole("button", { name: /^Images/ }).click();
-    await expect.element(screen.getByText("v17.png")).toBeVisible();
+    await expect.element(screen.getByText("v17.png").first()).toBeVisible();
     await expect.element(screen.getByText("Qingzhou v2 Release")).not.toBeInTheDocument();
   });
 
-  it("renders a compact empty row when the thread has no artifacts", async () => {
+  it("keeps fixed 280px empty panel height when the thread has no artifacts", async () => {
     const onOpenAll = vi.fn();
     await using screen = await render(
       <ThreadDetailsArtifactsView
@@ -355,8 +355,12 @@ describe("ThreadDetailsArtifactsView", () => {
       />,
     );
 
-    await expect.element(screen.getByText("None")).toBeVisible();
-    await screen.getByRole("button", { name: /Artifacts/ }).click();
+    await expect.element(screen.getByText("No artifacts in this conversation yet")).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "None" })).toBeVisible();
+    const fixedContainer = screen.container.querySelector("[data-fixed-artifact-panel='true']");
+    expect(fixedContainer).not.toBeNull();
+    expect(fixedContainer?.getBoundingClientRect().height).toBe(280);
+    await screen.getByRole("button", { name: "None" }).click();
     expect(onOpenAll).toHaveBeenCalledTimes(1);
   });
 });

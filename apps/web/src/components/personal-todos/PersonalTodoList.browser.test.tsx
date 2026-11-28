@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { COMPOSER_TODO_DRAG_TYPE } from "../chat/composerMentionDrag";
 import { PersonalTodoList } from "./PersonalTodoList";
 import { type PersonalTodo } from "./personalTodos";
 import { __resetPersonalTodosStoreForTests, refreshPersonalTodos } from "./personalTodosStore";
@@ -163,7 +164,7 @@ it("shows a project task in both lists and shares its completed state", async ()
   await userEvent.keyboard("{Escape}");
 
   await screen.getByRole("button", { name: /Global to-dos/ }).click();
-  await expect.element(page.getByText("Ledger", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Ledger", { exact: true })).not.toBeInTheDocument();
   await page
     .getByRole("dialog", { name: "Global to-dos" })
     .getByRole("checkbox", { name: /Verify old ledger/ })
@@ -235,48 +236,64 @@ it("starts expanded in project details, supports subtasks, and edits inline on t
     .toBeChecked();
 });
 
-it("hides conversation link on the current thread and navigates to the source conversation from another thread", async () => {
+it("hides project badge and conversation link while keeping drag-to-chat payload with incomplete subtasks", async () => {
   using _api = installTodosApiMock([
     {
-      id: "source-1",
-      title: "Follow up on thread one",
-      projectKey: "local:ledger",
-      projectName: "Ledger",
-      threadUrl: "/local/thread-1",
-      completed: false,
-    },
-    {
-      id: "source-2",
-      title: "Follow up on thread two",
+      id: "parent-1",
+      title: "Reconcile monthly ledger",
       projectKey: "local:ledger",
       projectName: "Ledger",
       threadUrl: "/local/thread-2",
       completed: false,
     },
+    {
+      id: "child-open",
+      parentId: "parent-1",
+      title: "Check November returns",
+      projectKey: "local:ledger",
+      projectName: "Ledger",
+      threadUrl: null,
+      completed: false,
+    },
+    {
+      id: "child-done",
+      parentId: "parent-1",
+      title: "Already verified freight",
+      projectKey: "local:ledger",
+      projectName: "Ledger",
+      threadUrl: null,
+      completed: true,
+    },
   ]);
 
-  await using screen = await render(
-    <PersonalTodoList inline project={{ key: "local:ledger", name: "Ledger" }} />,
-    { router: "/local/thread-1" },
-  );
+  await using _screen = await render(<PersonalTodoList inline />, { router: "/local/thread-1" });
 
-  const threadOneRow = page
+  const parentRow = page
     .getByRole("listitem")
-    .filter({ has: page.getByRole("checkbox", { name: "Follow up on thread one" }) });
-  const threadTwoRow = page
-    .getByRole("listitem")
-    .filter({ has: page.getByRole("checkbox", { name: "Follow up on thread two" }) });
+    .filter({ has: page.getByRole("checkbox", { name: "Reconcile monthly ledger" }) })
+    .first();
 
-  await expect.element(threadOneRow).toBeVisible();
+  await expect.element(parentRow).toBeVisible();
   await expect
-    .element(threadOneRow.getByRole("link", { name: "Open conversation" }))
+    .element(parentRow.getByRole("link", { name: "Open conversation" }))
     .not.toBeInTheDocument();
-  await expect.element(threadTwoRow.getByRole("link", { name: "Open conversation" })).toBeVisible();
+  await expect.element(page.getByText("Ledger", { exact: true })).not.toBeInTheDocument();
 
-  await threadTwoRow.getByRole("link", { name: "Open conversation" }).click();
-  await vi.waitFor(() => {
-    expect(screen.router?.state.location.pathname).toBe("/local/thread-2");
-  });
+  const draggableRow = (await parentRow.element()).querySelector(
+    '[draggable="true"]',
+  ) as HTMLElement;
+  expect(draggableRow).not.toBeNull();
+
+  const dataTransfer = new DataTransfer();
+  draggableRow.dispatchEvent(
+    new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer }),
+  );
+  expect(dataTransfer.getData(COMPOSER_TODO_DRAG_TYPE)).toBe(
+    "Reconcile monthly ledger\n- Check November returns",
+  );
+  expect(dataTransfer.getData("text/plain")).toBe(
+    "Reconcile monthly ledger\n- Check November returns",
+  );
 });
 
 it("rolls back optimistic update and alerts when saving to /api/qingzhou/todos fails", async () => {

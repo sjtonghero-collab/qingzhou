@@ -1,7 +1,14 @@
 import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, ImageIcon, TextIcon, XIcon } from "lucide-react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ImageIcon,
+  PencilIcon,
+  TextIcon,
+  XIcon,
+} from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import type { ExpandedImageItem, ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -18,6 +25,8 @@ import {
   snapShotAccessibilityDetails,
 } from "./SnapShotAttachmentDetails";
 import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
+import { ImageAnnotatorStage } from "./ImageAnnotatorOverlay";
+import { attachFilesToThreadComposer } from "./composerQuickInsert";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
@@ -30,6 +39,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ExpandedImageDialogProps {
   preview: ExpandedImagePreview;
+  threadKey?: string | undefined;
   onClose: () => void;
 }
 
@@ -81,12 +91,14 @@ function ExpandedVideo({ item }: { readonly item: ExpandedImageItem }) {
 
 export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   preview,
+  threadKey,
   onClose,
 }: ExpandedImageDialogProps) {
   const gt = useGT();
   const [imageOffset, setImageOffset] = useState(0);
   const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
   const [accessibilityDetailsSrc, setAccessibilityDetailsSrc] = useState<string | null>(null);
+  const [annotating, setAnnotating] = useState(false);
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   const [returnFocus] = useState(() => {
     const target = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -122,11 +134,19 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     : source;
 
   const navigateImage = (direction: -1 | 1) => {
+    setAnnotating(false);
     setImageOffset((current) => current + direction);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || isContextMenuOpen() || event.target instanceof HTMLVideoElement)
+    if (
+      annotating ||
+      event.defaultPrevented ||
+      isContextMenuOpen() ||
+      event.target instanceof HTMLVideoElement ||
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement
+    )
       return;
     if (zoomableImageRef.current?.pan(event.key)) {
       event.preventDefault();
@@ -234,6 +254,20 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 </p>
                 {openOriginalLink}
               </ExpandedMediaFailure>
+            ) : annotating && item.src !== null ? (
+              <ImageAnnotatorStage
+                key={`annotate:${index}:${item.src}`}
+                src={item.src}
+                name={item.name}
+                onCancel={() => setAnnotating(false)}
+                onSubmit={async (file, note) => {
+                  if (threadKey) {
+                    await attachFilesToThreadComposer(threadKey, [file], note);
+                  }
+                  setAnnotating(false);
+                  close();
+                }}
+              />
             ) : (
               <ZoomableImage
                 ref={zoomableImageRef}
@@ -244,41 +278,54 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 onError={() => setFailedImageSrc(item.src)}
               />
             )}
-            <div className="mt-2 flex max-w-[var(--media-width)] items-center justify-center gap-1.5 text-xs text-white/80 max-sm:px-10">
-              <span className="truncate" aria-live="polite" aria-atomic="true">
-                {item.name}
-                {preview.images.length > 1 ? ` (${index + 1}/${preview.images.length})` : ""}
-              </span>
-              {accessibilityDetails && item.source ? (
-                <SharedTooltipTrigger
-                  render={
-                    <Button
-                      aria-label={contentsLabel}
-                      aria-pressed={showingAccessibilityDetails}
-                      onClick={() =>
-                        setAccessibilityDetailsSrc(showingAccessibilityDetails ? null : item.src)
-                      }
-                      size="icon-micro"
-                      variant="overlay"
-                    />
-                  }
-                  label={contentsLabel}
-                >
-                  {showingAccessibilityDetails ? (
-                    <ImageIcon className="size-3" aria-hidden="true" />
-                  ) : (
-                    <TextIcon className="size-3" aria-hidden="true" />
-                  )}
-                </SharedTooltipTrigger>
-              ) : item.source ? (
-                <SnapShotContentsButton source={item.source} side="top" />
-              ) : null}
-              {item.onCopySnapshot && (
-                <div className="-my-1.5">
-                  <SnapShotCopyButton onCopy={item.onCopySnapshot} />
-                </div>
-              )}
-            </div>
+            {!annotating ? (
+              <div className="mt-2 flex max-w-[var(--media-width)] items-center justify-center gap-1.5 text-xs text-white/80 max-sm:px-10">
+                <span className="truncate" aria-live="polite" aria-atomic="true">
+                  {item.name}
+                  {preview.images.length > 1 ? ` (${index + 1}/${preview.images.length})` : ""}
+                </span>
+                {!isVideo && threadKey && item.src !== null && failedImageSrc !== item.src ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="overlay"
+                    onClick={() => setAnnotating(true)}
+                  >
+                    <PencilIcon className="size-3" aria-hidden="true" />
+                    <span>{gt("Annotate")}</span>
+                  </Button>
+                ) : null}
+                {accessibilityDetails && item.source ? (
+                  <SharedTooltipTrigger
+                    render={
+                      <Button
+                        aria-label={contentsLabel}
+                        aria-pressed={showingAccessibilityDetails}
+                        onClick={() =>
+                          setAccessibilityDetailsSrc(showingAccessibilityDetails ? null : item.src)
+                        }
+                        size="icon-micro"
+                        variant="overlay"
+                      />
+                    }
+                    label={contentsLabel}
+                  >
+                    {showingAccessibilityDetails ? (
+                      <ImageIcon className="size-3" aria-hidden="true" />
+                    ) : (
+                      <TextIcon className="size-3" aria-hidden="true" />
+                    )}
+                  </SharedTooltipTrigger>
+                ) : item.source ? (
+                  <SnapShotContentsButton source={item.source} side="top" />
+                ) : null}
+                {item.onCopySnapshot && (
+                  <div className="-my-1.5">
+                    <SnapShotCopyButton onCopy={item.onCopySnapshot} />
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
         </MediaActions>
         {preview.images.length > 1 && (
@@ -343,6 +390,7 @@ export function ExpandedImageDialogHost({ threadKey }: { readonly threadKey: str
     <ExpandedImageDialog
       key={expandedImageKey(preview)}
       preview={preview}
+      threadKey={threadKey}
       onClose={closeExpandedImagePreview}
     />
   );

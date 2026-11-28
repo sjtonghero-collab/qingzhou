@@ -130,6 +130,7 @@ import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
 import { downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
+import { SidebarUpdateReleaseNotes } from "../sidebar/SidebarUpdateReleaseNotes";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
@@ -364,6 +365,18 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
+      {updateState &&
+      (action === "download" || action === "install" || updateState.status === "downloading") &&
+      updateState.releaseNotes.length > 0 ? (
+        <div className="pb-3">
+          <SidebarUpdateReleaseNotes
+            variant="inline"
+            shell={window.desktopBridge}
+            state={updateState}
+            tooltip={buttonTooltip ?? ""}
+          />
+        </div>
+      ) : null}
       {hasDesktopBridge ? (
         <SettingsRow
           {...setting("update-track")}

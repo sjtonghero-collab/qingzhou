@@ -12982,7 +12982,6 @@
   "219bb1422821a878": "Project to-dos",
   "a3c256e5d365f8f8": "Global to-dos",
   "d98525a3147b2a5d": "Save response as a to-do",
-  "e930f65d1606dd38": "Open conversation",
   "7f33cd082161928e": "Add subtask",
   "e9e1f855c9562517": "To-do title",
   "6c41c401d7d9cd3d": "Add a to-do",
@@ -13029,15 +13028,6 @@
   "a87212dee280b4c9": "없음",
   "c8e353aa1f868064": [
     "전체 보기 (",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    ")"
-  ],
-  "afb00b01f890a052": [
-    "전체 산출물 벽 열기 (",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -13099,5 +13089,85 @@
       "v": "v"
     },
     ")"
-  ]
+  ],
+  "06366a0ccebbf9c3": "Full",
+  "0bf59706acc0fe0a": "5h window",
+  "82ba7565559ef1d4": "Weekly window",
+  "b5b41d67f14453c9": "Quota and resets",
+  "228cb174612d0215": "Quota & resets",
+  "9bb89e1ab61415fd": "Per-account refresh",
+  "9c6473e88da5a4fe": "Click refresh to check quota",
+  "7227574c5fcbd5de": "Cached locally · no background polling",
+  "9e3c4f6a8a50da68": "Full usage & cost",
+  "2f819ebd99645014": "{turns} turns · {steps} steps",
+  "cdd55798d932a17a": "Avg {rate} tok/s",
+  "60fdf39fe1d96288": "Thinking {percent}% ({duration})",
+  "4e026e9ca9a434d1": "Tools {percent}% ({duration})",
+  "101bf869098230a6": "Response {percent}% ({duration})",
+  "542a69cffcb99507": "{total} tokens · cache {hit}%",
+  "50d87be06bf43a7e": "{total} tokens",
+  "1e77c402798cc293": "Hit {percent}%",
+  "6a9c9e8deb54f2c8": "Session overview",
+  "74dadde9f8390c68": "Turns",
+  "4f730f6e0f077117": "Steps",
+  "9e05c8b37e66b563": "Time breakdown",
+  "a4eea588a64778e6": "Tokens & cache",
+  "df4cfdb64a532992": "Session total",
+  "9e43f1aa8254b880": "Cache read",
+  "917ad71af8c63943": [
+    "Input ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " (new",
+    " ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    ")"
+  ],
+  "3cbdcfaa050ee862": [
+    "Input ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "7fdcdd225ec1d37c": [
+    "Output ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "a9532f9a77a891d4": "Subagent / other",
+  "e4b12164cd6b0c05": "Expand / Annotate",
+  "0ab16faca23d31b4": "Attach to chat",
+  "0cc5fb86efb38e0b": "Pages",
+  "64c2b6346fd9f94e": "Annotate",
+  "a67944ba6a6d4bfc": "Feedback for schematic “{title}”:",
+  "2292d50c6f1f64fc": "Annotating",
+  "bf372f990a3179ce": "Quote to chat ({count})",
+  "e9c9ddd832220def": "Quoted: {quote}",
+  "4b72e7b63f6f56e6": "What should change here?",
+  "8decac92bdd36916": "Element comment",
+  "b3e5e33cceac9dde": "Enter to pin",
+  "132e0f07229b1aa4": "Remove annotation",
+  "2ba02baf0472f917": "Annotation tools",
+  "9509b30d7c9feff8": "Circle",
+  "d480936fbf88941e": "Box",
+  "e8e7d2cfbcb6b0df": "Arrow",
+  "213efa5f0c0599e7": "Clear annotations",
+  "781ae5c347724b4e": "Optional note about what to change…",
+  "29317736cc809cbd": "Annotation note",
+  "4c7a29a29c8167ac": "{turns}턴 · {steps}단계 · {rate} tok/s",
+  "6a627a126134cca3": "Gemini",
+  "107a275bfcad0d72": "Claude",
+  "bc236a3e18347053": "현재 버전 대비 변경 사항"
 }

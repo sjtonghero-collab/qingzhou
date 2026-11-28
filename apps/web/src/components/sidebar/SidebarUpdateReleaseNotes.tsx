@@ -61,33 +61,58 @@ export function SidebarUpdateReleaseNotes({
   shell,
   state,
   tooltip,
+  variant = "popover",
 }: {
   readonly shell: DesktopUpdateShell | undefined;
   readonly state: DesktopUpdateState;
   readonly tooltip: string;
+  readonly variant?: "popover" | "inline";
 }) {
   const gt = useGT();
   const m = useMessages();
   if (state.releaseNotes.length === 0) {
-    return <>{tooltip}</>;
+    return variant === "inline" ? null : <>{tooltip}</>;
   }
   const releasedAt = state.releaseNotes.find(
     (releaseNote) => releaseNote.version === state.availableVersion,
   )?.releasedAt;
+  const targetVersion = state.availableVersion ?? state.downloadedVersion;
+  const isInline = variant === "inline";
 
   return (
-    <div className="flex max-h-[calc(var(--available-height)-0.5rem)] min-h-0 w-fit max-w-[min(24rem,calc(100vw-2rem))] flex-col text-left text-pretty">
-      <div className="shrink-0 px-1">
-        {state.status === "available" ? (
+    <div
+      data-update-release-notes={variant}
+      className={
+        isInline
+          ? "flex min-h-0 w-full flex-col rounded-lg border border-border/80 bg-card/60 p-3 text-left text-pretty"
+          : "flex max-h-[calc(var(--available-height)-0.5rem)] min-h-0 w-fit max-w-[min(24rem,calc(100vw-2rem))] flex-col text-left text-pretty"
+      }
+    >
+      <div className={isInline ? "shrink-0" : "shrink-0 px-1"}>
+        {isInline ? (
+          <div>
+            <div className="text-xs leading-5 font-semibold text-foreground">
+              <T>What&apos;s new compared to your current version</T>
+            </div>
+            {targetVersion ? (
+              <div className="mt-0.5 font-mono text-2xs leading-4 text-muted-foreground tabular-nums">
+                {`v${state.currentVersion} → v${targetVersion}`}
+                {releasedAt ? ` · ${formatReleaseAge(releasedAt, m)}` : ""}
+              </div>
+            ) : null}
+          </div>
+        ) : state.status === "available" ? (
           <div>
             <div className="whitespace-nowrap text-sm leading-5 font-medium">
               <T>Update ready to download</T>
             </div>
             {state.availableVersion ? (
               <div className="mt-0.5 text-xs leading-4 text-muted-foreground">
-                {releasedAt
-                  ? `${state.availableVersion} · ${formatReleaseAge(releasedAt, m)}`
-                  : state.availableVersion}
+                {state.currentVersion && state.currentVersion !== state.availableVersion
+                  ? `v${state.currentVersion} → v${state.availableVersion}${releasedAt ? ` · ${formatReleaseAge(releasedAt, m)}` : ""}`
+                  : releasedAt
+                    ? `${state.availableVersion} · ${formatReleaseAge(releasedAt, m)}`
+                    : state.availableVersion}
               </div>
             ) : null}
           </div>
@@ -95,7 +120,13 @@ export function SidebarUpdateReleaseNotes({
           <div className="text-sm leading-5 font-medium">{tooltip}</div>
         )}
       </div>
-      <div className="min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1 pt-3 pb-1">
+      <div
+        className={
+          isInline
+            ? "mt-2.5 min-h-0 max-h-72 overflow-y-auto pr-1"
+            : "min-h-0 max-h-[min(28rem,calc(100vh-6rem))] overflow-y-auto px-1 pt-3 pb-1"
+        }
+      >
         {state.releaseNotes.map((releaseNote, index) => {
           const releaseUrl = getDesktopUpdateReleaseUrl(releaseNote.version);
           const omittedItemCount = Math.max(0, releaseNote.totalItems - releaseNote.items.length);
@@ -138,12 +169,30 @@ export function SidebarUpdateReleaseNotes({
                 <ul className="space-y-1.5 pl-4 text-xs leading-5 text-popover-foreground/90">
                   {keyReleaseNoteItems(releaseNote.items).map(({ item, key }) => {
                     const highlight = /^\*\*([^*]+)\*\* (.+)$/.exec(item);
+                    const badgeLabel = highlight?.[1];
+                    const isQingzhouTag = badgeLabel === "青舟定制";
+                    const isUpstreamTag = badgeLabel === "官方上游";
                     return (
                       <li className="list-disc break-words" key={key}>
                         {highlight ? (
-                          <>
-                            <strong>{highlight[1]}</strong> {highlight[2]}
-                          </>
+                          isQingzhouTag || isUpstreamTag ? (
+                            <>
+                              <span
+                                className={
+                                  isQingzhouTag
+                                    ? "mr-1.5 inline-flex items-center rounded bg-info/15 px-1.5 py-0.5 text-3xs font-semibold leading-none text-info"
+                                    : "mr-1.5 inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-3xs font-semibold leading-none text-muted-foreground"
+                                }
+                              >
+                                {highlight[1]}
+                              </span>
+                              <span>{highlight[2]}</span>
+                            </>
+                          ) : (
+                            <>
+                              <strong>{highlight[1]}</strong> {highlight[2]}
+                            </>
+                          )
                         ) : (
                           item
                         )}

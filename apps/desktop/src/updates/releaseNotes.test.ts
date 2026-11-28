@@ -300,6 +300,48 @@ describe("normalizeDesktopUpdateReleaseNotes", () => {
     });
   });
 
+  it("parses Qingzhou combined custom + upstream summary while skipping folded details", () => {
+    const markdown = [
+      "**v0.1.14-nightly.20261129.10** · 青舟定制 2 项 · 官方上游 1 项",
+      "",
+      "### 青舟定制更新",
+      "- **青舟定制** 顶栏新增 5 小时额度环形胶囊与星尘风弹窗",
+      "- **青舟定制** 产物面板固定 280px 高度并支持批注",
+      "",
+      "### 官方上游更新",
+      "- **官方上游** fix(web): keep sidebar scroll position on switch",
+      "",
+      "<details>",
+      "<summary>Full changelog</summary>",
+      "- 构建信息不应出现在更新摘要中",
+      "</details>",
+    ].join("\n");
+
+    const parsed = normalizeDesktopUpdateReleaseNotes(
+      markdown,
+      "0.1.14-nightly.20261129.10",
+      "nightly",
+      "2026-11-29T01:00:00.000Z",
+    );
+
+    expect(parsed).toEqual({
+      omittedReleaseCount: 0,
+      releaseNotes: [
+        {
+          version: "0.1.14-nightly.20261129.10",
+          releasedAt: "2026-11-29T01:00:00.000Z",
+          stats: "青舟定制 2 项 · 官方上游 1 项",
+          items: [
+            "**青舟定制** 顶栏新增 5 小时额度环形胶囊与星尘风弹窗",
+            "**青舟定制** 产物面板固定 280px 高度并支持批注",
+            "**官方上游** fix(web): keep sidebar scroll position on switch",
+          ],
+          totalItems: 3,
+        },
+      ],
+    });
+  });
+
   it("does not split a surrogate pair when truncating a long item", () => {
     const result = normalizeDesktopUpdateReleaseNotes(
       `- ${"a".repeat(215)} 🚀 trailing text`,

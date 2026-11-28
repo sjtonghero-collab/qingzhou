@@ -238,6 +238,11 @@ jobs:
             apps/server/src/qingzhou/AntigravityQuotaRoute.test.ts \
             apps/web/src/components/personal-todos/PersonalTodoList.browser.test.tsx \
             apps/web/src/components/personal-todos/ThreadAttentionBar.test.ts \
+            apps/web/src/components/chat/composerMentionDrag.test.ts \
+            apps/web/src/components/chat/HeaderQuotaCapsules.browser.test.tsx \
+            apps/web/src/components/chat/threadSessionStats.test.ts \
+            apps/web/src/components/chat/ThreadSessionStatsDock.browser.test.tsx \
+            apps/web/src/components/chat/HtmlRenderFrame.browser.test.tsx \
             apps/web/src/components/artifacts/extractThreadArtifacts.test.ts \
             apps/web/src/components/artifacts/ArtifactWallPanel.browser.test.tsx \
             apps/web/src/components/chat/RecentTurnUsage.test.ts \
@@ -247,7 +252,9 @@ jobs:
             apps/web/src/components/chat/workStepPlainZh.test.ts \
             apps/web/src/i18n/zhFallbackPatch.test.ts \
             apps/web/src/components/chat/useUsageLimitsPanel.test.ts \
+            apps/desktop/src/updates/releaseNotes.test.ts \
             scripts/qingzhou/check-upstream-release.test.ts \
+            scripts/qingzhou/generate-release-notes.test.ts \
             scripts/qingzhou/sync-upstream.test.ts
 
       - name: Open or update verification failure issue
@@ -348,6 +355,8 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ needs.sync.outputs.synced_sha || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
           sparse-checkout: |
             /*
             !/.repos/
@@ -657,19 +666,18 @@ jobs:
           blockmap="release/Qingzhou-${APP_VERSION}-x64.exe.blockmap"
           manifest="release/nightly.yml"
 
-          cat > release-notes.md <<EOF
-          > **非官方个人定制声明（MIT）**：**青舟（Qingzhou）** 是基于开源项目 [pingdotgg/t3code](https://github.com/pingdotgg/t3code)（MIT License）的独立命名个人定制构建，与 T3 Tools, Inc. 无任何隶属或官方合作关系。
+          node scripts/qingzhou/generate-release-notes.mjs \
+            --version "$APP_VERSION" \
+            --tag "$RELEASE_TAG" \
+            --commit-sha "$COMMIT_SHA" \
+            --sync-reason "$SYNC_REASON" \
+            --upstream-tag "$UPSTREAM_TARGET_TAG" \
+            --upstream-ref "$UPSTREAM_TARGET_REF" \
+            --repo "$GH_REPO" \
+            --out release-notes.md
 
-          ### 构建信息
-          - **版本号**：\`${APP_VERSION}\`
-          - **构建提交**：\`${SHORT_SHA}\` (\`${COMMIT_SHA}\`)
-          - **触发来源**：\`${SYNC_REASON}\`
-          - **本次同步上游**：\`${UPSTREAM_TARGET_TAG:-未合并新上游}\`${UPSTREAM_TARGET_REF:+ (\`${UPSTREAM_TARGET_REF}\`)}
-
-          ### 安装与更新说明
-          - Windows x64 安装包默认路径为 \`D:\Apps\Qingzhou\`（可自选目录），与官方原版隔离并存。
-          - 本安装包未附加商业代码签名，首次安装时若出现 Windows SmartScreen 提示请点击「仍要运行」；安装后支持应用内自动检查、下载并重启更新。
-          EOF
+          echo "=== Generated release-notes.md ==="
+          cat release-notes.md
 
           gh release create "$RELEASE_TAG" \
             --target "$COMMIT_SHA" \

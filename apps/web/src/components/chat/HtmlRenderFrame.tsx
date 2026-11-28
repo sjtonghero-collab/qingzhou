@@ -16,6 +16,11 @@ import { HtmlRenderDocument } from "../files/BrowserDocumentFrame";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import { HtmlRenderDialog } from "./HtmlRenderDialog";
+import {
+  HtmlRenderAnnotateOverlay,
+  HtmlRenderAnnotateToolbar,
+  useHtmlRenderAnnotations,
+} from "./HtmlRenderAnnotateControls";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -72,6 +77,7 @@ export function HtmlRenderFrame(props: {
   const failed = loaded === null && assetUrl._tag === "Failure";
   const refresh = useAssetUrlRefresh(props.environmentId, resource);
   const [expandedSrc, setExpandedSrc] = useState<string | null>(null);
+  const annotator = useHtmlRenderAnnotations({ title, threadRef: props.threadRef });
   const { onFullscreenChange } = props;
   // Tied to the viewer's lifetime: unmounting while expanded must still release
   // the timeline's follow pin, which a close handler alone never reaches.
@@ -93,13 +99,30 @@ export function HtmlRenderFrame(props: {
             threadRef={props.threadRef}
             className="block size-full"
             containScroll
+            annotateMode={annotator.annotateMode}
+            annotatePins={annotator.pins}
+            onAnnotatePick={annotator.handleElementPick}
             onContentHeight={(height) => {
               rememberContentHeight(attachmentId, height);
               setContentHeight(height);
             }}
             onFullscreenChange={onFullscreenChange}
           />
-          <div className="absolute end-2 top-2 flex gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">
+          <div
+            className={
+              annotator.annotateMode || annotator.annotations.length > 0
+                ? "absolute end-2 top-2 z-20 flex items-center gap-1 opacity-100 transition-opacity duration-150"
+                : "absolute end-2 top-2 z-20 flex items-center gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100"
+            }
+          >
+            {annotator.canAnnotate ? (
+              <HtmlRenderAnnotateToolbar
+                annotateMode={annotator.annotateMode}
+                count={annotator.annotations.length}
+                onToggle={annotator.toggleAnnotateMode}
+                onSend={annotator.sendToComposer}
+              />
+            ) : null}
             <SharedTooltipTrigger
               render={
                 <Button
@@ -131,6 +154,16 @@ export function HtmlRenderFrame(props: {
               <Maximize2Icon className="size-3.5" />
             </SharedTooltipTrigger>
           </div>
+          <HtmlRenderAnnotateOverlay
+            annotateMode={annotator.annotateMode}
+            pendingPick={annotator.pendingPick}
+            draftComment={annotator.draftComment}
+            annotations={annotator.annotations}
+            onChangeComment={annotator.setDraftComment}
+            onCommit={annotator.commitPendingPick}
+            onCancelPick={() => annotator.setPendingPick(null)}
+            onRemoveAnnotation={annotator.removeAnnotation}
+          />
           {expandedSrc !== null ? (
             <HtmlRenderDialog
               src={expandedSrc}

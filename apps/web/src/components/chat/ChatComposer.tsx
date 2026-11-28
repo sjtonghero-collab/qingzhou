@@ -101,6 +101,7 @@ import {
   dataTransferHasComposerMention,
   makeComposerMentionDragHandlers,
 } from "./composerMentionDrag";
+import { fetchImageUrlAsFile, registerComposerQuickActions } from "./composerQuickInsert";
 import { serializeComposerImages } from "./composerImagePersistence";
 import {
   isInsideCollapsedComposerControls,
@@ -3108,6 +3109,30 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return setContextInsertionHandler(composerDraftTarget, insertContextReferencesAtCaretStable);
   }, [composerDraftTarget, insertContextReferencesAtCaretStable, setContextInsertionHandler]);
 
+  const attachComposerFilesQuick = useStableCallback(async (files: ReadonlyArray<File>) => {
+    if (files.length === 0) return false;
+    return await addComposerAttachments([...files]);
+  });
+  const focusComposerQuick = useStableCallback(() => {
+    focusComposer();
+  });
+  const quickActionsThreadKey =
+    routeThreadRef !== undefined ? scopedThreadKey(routeThreadRef) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes thread-scoped quick insert/attach actions to lightbox, artifact panel, and html schematic annotators
+  useEffect(() => {
+    if (!quickActionsThreadKey) return;
+    return registerComposerQuickActions(quickActionsThreadKey, {
+      insertText: (text) => insertComposerTextAtEndStable(text, { ensureLeadingBoundary: true }),
+      attachFiles: attachComposerFilesQuick,
+      focusComposer: focusComposerQuick,
+    });
+  }, [
+    quickActionsThreadKey,
+    insertComposerTextAtEndStable,
+    attachComposerFilesQuick,
+    focusComposerQuick,
+  ]);
+
   // Capture drops before the editor; mention handlers own native propagation and moves.
   const composerMentionDragHandlers = makeComposerMentionDragHandlers({
     insertMentionAtEnd: (text) =>
@@ -3122,6 +3147,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         addComposerDraftReviewComment(composerDraftTarget, comment, { appendReference: false });
       }
       return inserted;
+    },
+    insertArtifactImage: (payload) => {
+      void fetchImageUrlAsFile(payload.url, payload.name).then((file) => {
+        if (file) {
+          void addComposerAttachments([file]).then((ok) => {
+            if (ok) focusComposer();
+          });
+          return;
+        }
+        if (payload.fallbackMention) {
+          if (
+            insertComposerTextAtEndStable(`${payload.fallbackMention} `, {
+              ensureLeadingBoundary: true,
+            })
+          ) {
+            focusComposer();
+          }
+        }
+      });
     },
     setDragActive: setIsDragOverComposer,
     onInsertRejected: () => {
