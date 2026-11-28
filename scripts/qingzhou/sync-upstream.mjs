@@ -21,6 +21,7 @@ function runGit(cwd, args, options = {}) {
   return NodeChildProcess.spawnSync("git", args, {
     cwd,
     encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
     stdio: [options.input !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
     ...(options.input !== undefined ? { input: options.input } : {}),
     ...(options.env ? { env: options.env } : {}),
