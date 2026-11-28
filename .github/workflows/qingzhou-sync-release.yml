@@ -243,6 +243,8 @@ jobs:
             apps/web/src/components/chat/RecentTurnUsage.browser.test.tsx \
             apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts \
             apps/web/src/components/chat/ThreadDetailsUsage.browser.test.tsx \
+            apps/web/src/components/chat/workStepPlainZh.test.ts \
+            apps/web/src/i18n/zhFallbackPatch.test.ts \
             apps/web/src/components/chat/useUsageLimitsPanel.test.ts \
             scripts/qingzhou/check-upstream-release.test.ts \
             scripts/qingzhou/sync-upstream.test.ts

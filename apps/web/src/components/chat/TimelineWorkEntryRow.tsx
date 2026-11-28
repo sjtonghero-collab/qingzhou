@@ -26,7 +26,7 @@ import {
   turnItemNeedsDetailFetch,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@t3tools/shared/toolActivity";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   workEntryDisplayIndicatesToolFailure,
@@ -82,6 +82,7 @@ import {
   sliceThoughtPreviewSource,
   thoughtPreviewMarkdown,
 } from "./TimelineWorkEntryRow.logic";
+import { translateWorkStepToPlainZh } from "./workStepPlainZh";
 
 export function useThreadReadTarget(entry: TimelineWorkEntry, environmentId: EnvironmentId) {
   const rawThreadId = threadReadTargetId(entry);
@@ -306,6 +307,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? notificationChildThreadId(workEntry.projectedItem.item.source)
       : undefined;
   const groupView = use(WorkGroupViewCtx);
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(
     () => groupView?.state.expandedEntries.has(workEntry.id) ?? false,
   );
@@ -549,7 +551,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         ? "text-secondary-label"
         : "text-foreground/80";
   const threadLabel = isReasoning ? null : threadReadLabel(previewText, workEntry, threadTarget, m);
-  const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
+  const plainZhStep =
+    !isReasoning && !threadLabel && locale.toLowerCase().startsWith("zh")
+      ? translateWorkStepToPlainZh({ command: workEntry.command })
+      : null;
+  const accessiblePreview = [threadLabel?.text ?? plainZhStep?.label ?? previewText, answerPreview]
     .filter(Boolean)
     .join(": ");
   const accessibleDisplayText = showFailedIndicator
@@ -620,6 +626,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                   environmentId={ctx.activeThreadEnvironmentId}
                   linked
                 />
+              ) : plainZhStep ? (
+                <span className="inline-flex max-w-full min-w-0 items-baseline gap-1.5">
+                  <span className="shrink-0 font-medium text-foreground/90">
+                    {plainZhStep.label}
+                  </span>
+                  {plainZhStep.hint ? (
+                    <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground/75">
+                      {plainZhStep.hint}
+                    </span>
+                  ) : null}
+                </span>
               ) : (
                 previewText
               )}

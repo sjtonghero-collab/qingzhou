@@ -8,6 +8,7 @@ import {
 import { initializeI18n } from "./initializeI18n";
 import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
 import { setActiveLocale } from "./messages";
+import { applyZhFallbackPatch } from "./zhFallbackPatch";
 
 type LocaleTranslations = Awaited<ReturnType<typeof getTranslationsSnapshot>>;
 
@@ -40,7 +41,10 @@ function loadLocale(locale: string): Promise<void> {
       pendingLoads.delete(locale);
       const translations = loaded[locale];
       if (translations && Object.keys(translations).length > 0) {
-        loadedTranslations[locale] = translations;
+        loadedTranslations[locale] =
+          locale === "zh"
+            ? (applyZhFallbackPatch(translations as Record<string, unknown>) as typeof translations)
+            : translations;
       }
     });
     pendingLoads.set(locale, load);
