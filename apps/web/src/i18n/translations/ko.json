@@ -3237,10 +3237,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "(이 페이지를 연 컴퓨터)"
-      ]
+      "c": [" ", "(이 페이지를 연 컴퓨터)"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3252,10 +3249,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
-      ]
+      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -13101,7 +13095,6 @@
   "bcdd5a1286c75b62": "{app} 홈",
   "219bb1422821a878": "Project to-dos",
   "a3c256e5d365f8f8": "Global to-dos",
-  "d98525a3147b2a5d": "Save response as a to-do",
   "7f33cd082161928e": "Add subtask",
   "e9e1f855c9562517": "To-do title",
   "6c41c401d7d9cd3d": "Add a to-do",
@@ -13289,5 +13282,9 @@
   "4c7a29a29c8167ac": "{turns}턴 · {steps}단계 · {rate} tok/s",
   "6a627a126134cca3": "Gemini",
   "107a275bfcad0d72": "Claude",
-  "bc236a3e18347053": "현재 버전 대비 변경 사항"
+  "bc236a3e18347053": "현재 버전 대비 변경 사항",
+  "a43c0e9b484a314d": "All turns ({count})",
+  "5031122545e18628": "Open artifact list",
+  "c76aece022fef20b": "Could not paste this image.",
+  "ec9388fc860a64f6": "Remove image"
 }

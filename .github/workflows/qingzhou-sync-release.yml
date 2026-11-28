@@ -660,6 +660,8 @@ jobs:
           SYNC_REASON: ${{ needs.check.outputs.reason }}
           UPSTREAM_TARGET_TAG: ${{ needs.check.outputs.target_tag }}
           UPSTREAM_TARGET_REF: ${{ needs.check.outputs.target_ref }}
+          QINGZHOU_TRANSLATION_API_KEY: ${{ secrets.QINGZHOU_TRANSLATION_API_KEY }}
+          QINGZHOU_TRANSLATION_MODEL: ${{ vars.QINGZHOU_TRANSLATION_MODEL }}
         run: |
           set -euo pipefail
           installer="release/Qingzhou-${APP_VERSION}-x64.exe"

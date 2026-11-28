@@ -214,7 +214,7 @@ function ArtifactFileRow(props: {
             render={
               <span
                 className={cn(
-                  "truncate font-medium",
+                  "[overflow-wrap:anywhere] font-medium",
                   missing ? "text-muted-foreground line-through" : "text-foreground",
                 )}
               />
@@ -516,7 +516,9 @@ export function ArtifactWallPanelView(props: ArtifactWallPanelViewProps) {
                           <SharedTooltipTrigger
                             label={link.url}
                             variant="code"
-                            render={<p className="truncate font-medium text-foreground" />}
+                            render={
+                              <p className="[overflow-wrap:anywhere] font-medium text-foreground" />
+                            }
                           >
                             {link.label ?? link.url}
                           </SharedTooltipTrigger>

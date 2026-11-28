@@ -325,7 +325,7 @@ describe("ThreadDetailsArtifactsView", () => {
       "https://github.com/sjtonghero-collab/qingzhou/releases/tag/v2",
     );
 
-    await screen.getByRole("button", { name: /View all/ }).click();
+    await screen.getByRole("button", { name: "Open artifact list" }).click();
     expect(onOpenAll).toHaveBeenCalledTimes(1);
 
     const filterGroup = screen.getByRole("group", { name: "Filter artifacts" });

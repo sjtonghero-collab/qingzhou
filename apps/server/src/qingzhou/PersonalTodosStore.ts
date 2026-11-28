@@ -19,6 +19,12 @@ export const PersonalTodoSchema = Schema.Struct({
   threadUrl: Schema.NullOr(Schema.String),
   completed: Schema.Boolean,
   parentId: Schema.optional(Schema.String),
+  image: Schema.optional(
+    Schema.String.check(
+      Schema.isMaxLength(600_000),
+      Schema.isPattern(/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u),
+    ),
+  ),
 });
 export type PersonalTodo = typeof PersonalTodoSchema.Type;
 
@@ -77,6 +83,7 @@ const normalizeTodo = (todo: PersonalTodo): PersonalTodo => ({
   threadUrl: todo.threadUrl,
   completed: todo.completed,
   ...(todo.parentId !== undefined ? { parentId: todo.parentId } : {}),
+  ...(todo.image !== undefined ? { image: todo.image } : {}),
 });
 
 export const make = Effect.fn("PersonalTodosStore.make")(function* (stateDir: string) {

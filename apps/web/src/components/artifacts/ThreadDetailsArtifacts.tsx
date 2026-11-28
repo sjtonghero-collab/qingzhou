@@ -505,7 +505,7 @@ function HeroArtifactImageCard(props: {
         <div className="min-w-0 flex-1">
           <div
             className={cn(
-              "truncate text-xs font-medium leading-4",
+              "[overflow-wrap:anywhere] text-xs font-medium leading-4",
               missing ? "text-muted-foreground line-through" : "text-foreground",
             )}
           >
@@ -648,7 +648,7 @@ function InlineArtifactImageRow(props: {
         )}
         <span
           className={cn(
-            "min-w-0 flex-1 truncate text-xs leading-4",
+            "min-w-0 flex-1 [overflow-wrap:anywhere] text-xs leading-4",
             missing ? "text-muted-foreground line-through" : "text-foreground/90",
           )}
         >
@@ -769,7 +769,7 @@ function InlineArtifactFileRow(props: {
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
             className={cn(
-              "min-w-0 flex-1 truncate text-xs font-medium leading-4",
+              "min-w-0 flex-1 [overflow-wrap:anywhere] text-xs font-medium leading-4",
               missing ? "text-muted-foreground line-through" : "text-foreground/90",
             )}
           >
@@ -965,7 +965,7 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
       title={gt("Artifacts")}
       icon={<LayersIcon className="size-3" />}
       actions={
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-end gap-1">
           {hasMultipleTurns && latestTotalCount > 0 ? (
             <div
               role="group"
@@ -998,22 +998,12 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
                 )}
                 onClick={() => setScope("all")}
               >
-                <T>
-                  All <Var>{totalCount}</Var>
-                </T>
+                {gt("All turns ({count})", { count: totalCount })}
               </button>
             </div>
           ) : null}
           <ThreadDetailsControl size="xs" variant="ghost" part="meta" onClick={props.onOpenAll}>
-            <span>
-              {totalCount > 0 ? (
-                <T>
-                  View all (<Var>{totalCount}</Var>)
-                </T>
-              ) : (
-                <T>None</T>
-              )}
-            </span>
+            <span>{totalCount > 0 ? gt("Open artifact list") : <T>None</T>}</span>
             <ChevronRightIcon aria-hidden className="size-3.5" />
           </ThreadDetailsControl>
         </div>
@@ -1118,7 +1108,7 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
                           className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none"
                         >
                           <InlineFileIconBadge category="html-render" />
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-foreground/90">
+                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-xs font-medium leading-4 text-foreground/90">
                             {entry.title}
                           </span>
                           <span className="shrink-0 rounded bg-warning/15 px-1 py-0.5 font-mono text-3xs text-warning">
@@ -1165,7 +1155,7 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
                           }
                         >
                           <InlineFileIconBadge category="link" />
-                          <span className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-foreground/90">
+                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-xs font-medium leading-4 text-foreground/90">
                             {entry.title}
                           </span>
                         </SharedTooltipTrigger>
@@ -1204,7 +1194,7 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
                         className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left outline-none"
                       >
                         <InlineFileIconBadge category="summary" />
-                        <span className="min-w-0 flex-1 truncate text-xs leading-4 text-foreground/85">
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere] text-xs leading-4 text-foreground/85">
                           {entry.title}
                         </span>
                       </button>

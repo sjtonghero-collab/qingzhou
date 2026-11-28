@@ -12,6 +12,9 @@ import {
 
 export interface ThreadSessionStatsDockProps {
   readonly projection: ThreadSessionStatsInput | null | undefined;
+  /** "dock" renders its own centered row; "inline" renders only the pill for a host row. */
+  readonly variant?: "dock" | "inline";
+  readonly className?: string;
 }
 
 /**
@@ -19,7 +22,11 @@ export interface ThreadSessionStatsDockProps {
  * 1. "Session overview" (turns, steps, output speed, reasoning/tool/generation time split)
  * 2. "Tokens & cache" (total tokens, cache read, hit rate, input/output split)
  */
-export function ThreadSessionStatsDock({ projection }: ThreadSessionStatsDockProps) {
+export function ThreadSessionStatsDock({
+  projection,
+  variant = "dock",
+  className,
+}: ThreadSessionStatsDockProps) {
   const gt = useGT();
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [tokensOpen, setTokensOpen] = useState(false);
@@ -35,7 +42,12 @@ export function ThreadSessionStatsDock({ projection }: ThreadSessionStatsDockPro
   return (
     <div
       data-thread-session-stats-dock="true"
-      className="pointer-events-auto flex justify-center pt-1.5 pb-0.5"
+      data-variant={variant}
+      className={cn(
+        "pointer-events-auto flex min-w-0 justify-center",
+        variant === "dock" && "pt-1.5 pb-0.5",
+        className,
+      )}
     >
       <div className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-border/70 bg-background/90 p-0.5 font-mono text-3xs shadow-xs/5 backdrop-blur-xs">
         <Popover
@@ -46,6 +58,9 @@ export function ThreadSessionStatsDock({ projection }: ThreadSessionStatsDockPro
           }}
         >
           <PopoverTrigger
+            openOnHover
+            delay={120}
+            closeDelay={150}
             data-session-stats-trigger="overview"
             render={
               <button
@@ -190,6 +205,9 @@ export function ThreadSessionStatsDock({ projection }: ThreadSessionStatsDockPro
               }}
             >
               <PopoverTrigger
+                openOnHover
+                delay={120}
+                closeDelay={150}
                 data-session-stats-trigger="tokens"
                 render={
                   <button

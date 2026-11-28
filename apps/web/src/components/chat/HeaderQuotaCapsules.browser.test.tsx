@@ -214,7 +214,7 @@ it("renders 5h capsules in the header and shows both Gemini and Claude pools wit
   expect(api.refreshedIds).toEqual([]);
 
   // Open the popover and confirm both Gemini & Claude pools render directly.
-  await screen.getByRole("button", { name: "Quota and resets" }).click();
+  await screen.getByRole("button", { name: "Quota and resets" }).hover();
   await expect.element(page.getByText("Quota & resets")).toBeVisible();
   await expect.element(page.getByText("Antigravity大号")).toBeVisible();
   await expect.element(page.getByText("Antigravity小号")).toBeVisible();
@@ -228,4 +228,36 @@ it("renders 5h capsules in the header and shows both Gemini and Claude pools wit
     expect(api.refreshedIds).toEqual(["antigravity"]);
   });
   await expect.element(page.getByText("88%").first()).toBeVisible();
+});
+
+it("shows Claude only for a provider with readable usage windows", async () => {
+  const claude = {
+    ...makeAntigravityProvider("claudeAgent", "Claude Code"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+  };
+  const unsubscribed = { ...claude, instanceId: ProviderInstanceId.make("unused-claude") };
+  const subscribed: ServerProvider = {
+    ...claude,
+    usageLimits: {
+      checkedAt: "2026-11-28T15:00:00.000Z",
+      windows: [
+        { id: "seven_day", kind: "weekly", label: "Weekly", usedPercent: 12 },
+        { id: "seven_day_sonnet", kind: "weekly", label: "Weekly · Sonnet", usedPercent: 30 },
+      ],
+    },
+  };
+  await using screen = await render(
+    <HeaderQuotaCapsules
+      providerInstanceId={claude.instanceId}
+      model={null}
+      providers={[subscribed, unsubscribed]}
+      sources={[]}
+    />,
+    { router: "/" },
+  );
+  await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("88%")).toBeVisible();
+  await screen.getByRole("button", { name: "Quota and resets" }).hover();
+  await expect.element(page.getByText("Sonnet")).toBeVisible();
+  await expect.element(page.getByText("70%")).toBeVisible();
 });

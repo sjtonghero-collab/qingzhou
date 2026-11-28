@@ -4078,7 +4078,12 @@ export default function ChatView(props: ChatViewProps) {
                         </ComposerSurface.Host>
                         <div className="min-h-0">
                           {isServerThread && !isDraftHeroState ? (
-                            <ThreadSessionStatsDock projection={serverProjection} />
+                            <ThreadSessionStatsDock
+                              projection={serverProjection}
+                              {...(showComposerContextStrip
+                                ? { className: "@3xl/composer-surface:hidden" }
+                                : {})}
+                            />
                           ) : null}
                           <div
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
@@ -4126,6 +4131,16 @@ export default function ChatView(props: ChatViewProps) {
                                       : undefined
                                   }
                                   availableEnvironments={logicalProjectEnvironments}
+                                  {...(isServerThread && !isDraftHeroState
+                                    ? {
+                                        center: (
+                                          <ThreadSessionStatsDock
+                                            projection={serverProjection}
+                                            variant="inline"
+                                          />
+                                        ),
+                                      }
+                                    : {})}
                                   {...(isServerThread
                                     ? {}
                                     : {

@@ -42,6 +42,7 @@ type QuotaTone = "error" | "warning" | "ok" | "muted";
 interface QuotaWindowBar {
   readonly id: string;
   readonly kind: "5h" | "weekly";
+  readonly label?: string | undefined;
   readonly remainingPercent: number;
   readonly resetsAt: string | null;
 }
@@ -90,22 +91,24 @@ function providerDisplayLabel(provider: ServerProvider): string {
   return driverLabel ?? String(provider.instanceId);
 }
 
-/** Shortens long display names like "Antigravity大号" -> "大号" or "magpie · Codex" -> "Codex" for the top bar. */
+/** Shortens long display names like "Antigravity大号" -> "大号", "Claude Code" -> "Claude", or "magpie · Codex" -> "Codex" for the top bar. */
 export function compactCapsuleLabel(label: string): string {
   const trimmed = label.trim();
   const agyMatch = /^antigravity[\s·_-]*(.+)$/i.exec(trimmed);
   if (agyMatch?.[1]?.trim()) {
     return agyMatch[1].trim();
   }
-  if (trimmed.includes("·")) {
-    const parts = trimmed
-      .split("·")
-      .map((part) => part.trim())
-      .filter((part) => part.length > 0);
-    const last = parts.at(-1);
-    if (last) return last;
+  const normalized = trimmed.includes("·")
+    ? (trimmed
+        .split("·")
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0)
+        .at(-1) ?? trimmed)
+    : trimmed;
+  if (/^claude(?:\s+(?:code|agent))$/i.test(normalized)) {
+    return "Claude";
   }
-  return trimmed;
+  return normalized;
 }
 
 function formatClockHHMM(iso: string): string | null {
@@ -187,19 +190,35 @@ function resolveAntigravityCapsulePercent(
   return weekly ? weekly.remainingPercent : null;
 }
 
+function isModelScopedWeeklyWindow(window: Pick<ServerProviderUsageWindow, "id">): boolean {
+  return window.id.startsWith("seven_day_");
+}
+
 function pickOfficialWindows(windows: ReadonlyArray<ServerProviderUsageWindow>): QuotaWindowBar[] {
   let session: ServerProviderUsageWindow | null = null;
-  let weekly: ServerProviderUsageWindow | null = null;
+  let primaryWeekly: ServerProviderUsageWindow | null = null;
+  let fallbackWeekly: ServerProviderUsageWindow | null = null;
+  const scopedWeeklies: ServerProviderUsageWindow[] = [];
+
   for (const window of windows) {
     if (window.kind === "session" && session === null) {
       session = window;
-    } else if ((window.kind === "weekly" || window.kind === "monthly") && weekly === null) {
-      weekly = window;
+    } else if (window.kind === "weekly") {
+      if (isModelScopedWeeklyWindow(window)) {
+        scopedWeeklies.push(window);
+      } else if (primaryWeekly === null) {
+        primaryWeekly = window;
+      }
+    } else if (window.kind === "monthly" && fallbackWeekly === null) {
+      fallbackWeekly = window;
     }
   }
+
+  const weekly = primaryWeekly ?? scopedWeeklies[0] ?? fallbackWeekly;
   if (session === null && weekly === null && windows[0]) {
     session = windows[0];
   }
+
   const bars: QuotaWindowBar[] = [];
   if (session) {
     bars.push({
@@ -217,19 +236,38 @@ function pickOfficialWindows(windows: ReadonlyArray<ServerProviderUsageWindow>):
       resetsAt: weekly.resetsAt ?? null,
     });
   }
+  for (const scoped of scopedWeeklies) {
+    if (scoped.id === weekly?.id) continue;
+    const shortScope = scoped.label.replace(/^Weekly\s*·\s*/i, "").trim();
+    bars.push({
+      id: scoped.id,
+      kind: "weekly",
+      ...(shortScope ? { label: shortScope } : {}),
+      remainingPercent: remainingPercent(scoped),
+      resetsAt: scoped.resetsAt ?? null,
+    });
+  }
   return bars;
 }
 
 function pickPoolWindows(windows: ReadonlyArray<LimitPoolWindow>, now: number): QuotaWindowBar[] {
   let session: LimitPoolWindow | null = null;
-  let weekly: LimitPoolWindow | null = null;
+  let primaryWeekly: LimitPoolWindow | null = null;
+  let fallbackWeekly: LimitPoolWindow | null = null;
   for (const window of windows) {
     if (window.kind === "session" && session === null) {
       session = window;
-    } else if ((window.kind === "weekly" || window.kind === "monthly") && weekly === null) {
-      weekly = window;
+    } else if (window.kind === "weekly") {
+      if (!isModelScopedWeeklyWindow(window) && primaryWeekly === null) {
+        primaryWeekly = window;
+      } else if (fallbackWeekly === null) {
+        fallbackWeekly = window;
+      }
+    } else if (window.kind === "monthly" && fallbackWeekly === null) {
+      fallbackWeekly = window;
     }
   }
+  const weekly = primaryWeekly ?? fallbackWeekly;
   if (session === null && weekly === null && windows[0]) {
     session = windows[0];
   }
@@ -333,8 +371,8 @@ function QuotaBarRow({
 
   return (
     <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_2.25rem_3.75rem] items-center gap-1.5">
-      <span className="text-2xs text-muted-foreground">
-        {bar.kind === "5h" ? gt("5h window") : gt("Weekly window")}
+      <span className="truncate text-2xs text-muted-foreground">
+        {bar.label ?? (bar.kind === "5h" ? gt("5h window") : gt("Weekly window"))}
       </span>
       <span className="h-1.5 overflow-hidden rounded-full bg-foreground/12">
         <span
@@ -461,6 +499,7 @@ export function HeaderQuotaCapsules({
     const label = providerDisplayLabel(provider);
 
     let windows: QuotaWindowBar[] = [];
+    let checkedAt: string | null = null;
     if (resolved?.kind === "pool") {
       windows = pickPoolWindows(resolved.windows, now);
     } else {
@@ -468,6 +507,7 @@ export function HeaderQuotaCapsules({
         resolved?.kind === "instance" && limitsNotice(resolved.limits) === null
           ? resolved.limits
           : null;
+      checkedAt = usableLimits?.checkedAt ?? null;
       const rawWindows = usableLimits
         ? usableLimits.windows
         : httpQuotas.map((entry) => entry.window);
@@ -484,7 +524,7 @@ export function HeaderQuotaCapsules({
       isCurrent,
       capsulePercent: fiveHour ? fiveHour.remainingPercent : null,
       instanceId: String(provider.instanceId),
-      checkedAt: null,
+      checkedAt,
       refreshing: false,
       errorReason: undefined,
       pools: [{ id: "default", label, windows }],
@@ -503,6 +543,9 @@ export function HeaderQuotaCapsules({
     <div data-header-quota-capsules="true" className="shrink-0 [-webkit-app-region:no-drag]">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
+          openOnHover
+          delay={120}
+          closeDelay={180}
           aria-label={gt("Quota and resets")}
           render={
             <button

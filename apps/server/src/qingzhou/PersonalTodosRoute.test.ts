@@ -164,6 +164,8 @@ it.effect("GET and PUT /api/qingzhou/todos round-trip todo items with valid auth
               projectName: "Qingzhou",
               threadUrl: "/local/thread-42",
               completed: false,
+              image:
+                "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRysAAAAASUVORK5CYII=",
             },
             {
               id: "todo-2",

@@ -6,6 +6,17 @@ export interface PersonalTodo {
   threadUrl: string | null;
   completed: boolean;
   parentId?: string;
+  image?: string;
+}
+
+export const MAX_TODO_IMAGE_CHARS = 600_000;
+
+export function isTodoImage(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= MAX_TODO_IMAGE_CHARS &&
+    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u.test(value)
+  );
 }
 
 export function isPersonalTodo(value: unknown): value is PersonalTodo {
@@ -18,7 +29,8 @@ export function isPersonalTodo(value: unknown): value is PersonalTodo {
     (candidate.projectName === null || typeof candidate.projectName === "string") &&
     (candidate.threadUrl === null || typeof candidate.threadUrl === "string") &&
     typeof candidate.completed === "boolean" &&
-    (candidate.parentId === undefined || typeof candidate.parentId === "string")
+    (candidate.parentId === undefined || typeof candidate.parentId === "string") &&
+    (candidate.image === undefined || isTodoImage(candidate.image))
   );
 }
 

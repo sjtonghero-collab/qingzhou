@@ -117,6 +117,8 @@ interface BranchToolbarProps {
   onComposerFocusRequest?: () => void;
   /** Shown at the end of the composer strip, such as the new thread's permissions. */
   trailing?: ReactNode;
+  /** Qingzhou: centered between the workspace and branch controls on wide composers. */
+  center?: ReactNode;
   availableEnvironments?: readonly EnvironmentOption[];
   onEnvironmentChange?: (environmentId: EnvironmentId) => void;
 }
@@ -665,6 +667,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   availableEnvironments,
   onEnvironmentChange,
   trailing,
+  center,
 }: BranchToolbarProps) {
   const m = useMessages();
   const branchSelectorRef = useRef<BranchToolbarBranchSelectorHandle>(null);
@@ -866,6 +869,17 @@ export const BranchToolbar = memo(function BranchToolbar({
             />
           ) : null}
         </div>
+      ) : center ? (
+        <div aria-hidden="true" className="hidden flex-1 @3xl/composer-surface:block" />
+      ) : null}
+      {center ? (
+        // Qingzhou: equal flex-1 sides keep the stats pill centered; narrow composers show it above instead.
+        <div
+          data-composer-context-center
+          className="hidden min-w-0 shrink justify-center @3xl/composer-surface:flex"
+        >
+          {center}
+        </div>
       ) : null}
 
       {offersRepositoryChoice ? (
@@ -894,7 +908,10 @@ export const BranchToolbar = memo(function BranchToolbar({
         <BranchToolbarBranchSelector
           forceNewWorktree={forceNewWorktree}
           ref={branchSelectorRef}
-          className="min-w-0 flex-initial justify-end @xl/composer-surface:ml-auto"
+          className={cn(
+            "min-w-0 justify-end @xl/composer-surface:ml-auto",
+            center ? "flex-initial @3xl/composer-surface:flex-1" : "flex-initial",
+          )}
           environmentId={environmentId}
           threadId={threadId}
           {...(draftId ? { draftId } : {})}
@@ -908,6 +925,9 @@ export const BranchToolbar = memo(function BranchToolbar({
           {...(onComposerFocusRequest ? { onComposerFocusRequest } : {})}
         />
       )}
+      {center && !(showGitControls && showBranchControls) ? (
+        <div aria-hidden="true" className="hidden flex-1 @3xl/composer-surface:block" />
+      ) : null}
       {trailing}
     </ComposerSurface.ContextStrip>
   );

@@ -4,6 +4,7 @@ import {
   cleanCommitSubject,
   extractExplicitCommitBullets,
   formatQingzhouReleaseNotes,
+  translateUpstreamChanges,
 } from "./generate-release-notes.mjs";
 
 describe("generate-release-notes", () => {
@@ -60,4 +61,22 @@ describe("generate-release-notes", () => {
     expect(markdown).toContain("<summary>Full changelog</summary>");
     expect(markdown).toContain("对比上一版");
   });
+});
+
+it("translates upstream subjects in order and retains subjects without a usable translation", async () => {
+  const items = ["keep sidebar scroll position", "show build status"];
+  const result = await translateUpstreamChanges(items, {
+    apiKey: "test",
+    model: "test",
+    request: async () =>
+      Response.json({
+        choices: [
+          { message: { content: JSON.stringify({ translations: ["保留侧栏滚动位置", ""] }) } },
+        ],
+      }),
+  });
+  expect(result).toEqual(["保留侧栏滚动位置", "show build status"]);
+  expect(await translateUpstreamChanges(items, { apiKey: undefined, model: "test" })).toEqual(
+    items,
+  );
 });

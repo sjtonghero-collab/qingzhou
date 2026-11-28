@@ -17,10 +17,11 @@ import {
   failEnvironmentInternal,
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
-import { API_MAX_BODY_BYTES } from "../http.ts";
 import * as PersonalTodosStore from "./PersonalTodosStore.ts";
 
 const PERSONAL_TODOS_ROUTE = "/api/qingzhou/todos";
+// The existing API saves the whole list, including compressed image attachments.
+const MAX_TODO_DOCUMENT_BYTES = 16 * 1024 * 1024;
 
 const NO_STORE_HEADERS = {
   "cache-control": "no-store",
@@ -81,7 +82,7 @@ const layerRoutes = Layer.unwrap(
         const payload = yield* request.json.pipe(
           Effect.provideService(
             HttpIncomingMessage.MaxBodySize,
-            ByteSize.bytes(API_MAX_BODY_BYTES),
+            ByteSize.bytes(MAX_TODO_DOCUMENT_BYTES),
           ),
           Effect.flatMap(decodePayload),
           Effect.option,

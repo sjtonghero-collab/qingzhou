@@ -324,48 +324,6 @@ it("rolls back optimistic update and alerts when saving to /api/qingzhou/todos f
   await expect.element(checkbox).not.toBeChecked();
 });
 
-it("saves an assistant response as a to-do without overwriting existing server todos", async () => {
-  using api = installTodosApiMock([
-    {
-      id: "existing-1",
-      title: "Existing task",
-      projectKey: "local:ledger",
-      projectName: "Ledger",
-      threadUrl: null,
-      completed: false,
-    },
-  ]);
-
-  await using screen = await render(
-    <PersonalTodoList
-      project={{ key: "local:ledger", name: "Ledger" }}
-      source={{
-        title: "First line of assistant reply",
-        href: "/local/thread-9#assistant-citation=abc",
-      }}
-    />,
-    { router: "/local/thread-9" },
-  );
-
-  await screen.getByRole("button", { name: "Save response as a to-do" }).click();
-  await expect
-    .element(page.getByRole("textbox", { name: "To-do title" }))
-    .toHaveValue("First line of assistant reply");
-  await page.getByRole("button", { name: "Add to-do" }).click();
-
-  await vi.waitFor(() => {
-    expect(api.getServerTodos()).toHaveLength(2);
-  });
-  expect(api.getServerTodos()[0]).toMatchObject({
-    title: "First line of assistant reply",
-    projectKey: "local:ledger",
-    projectName: "Ledger",
-    threadUrl: "/local/thread-9#assistant-citation=abc",
-    completed: false,
-  });
-  expect(api.getServerTodos()[1]?.id).toBe("existing-1");
-});
-
 it("ignores a stale GET response that resolves after a newer PUT completes", async () => {
   const initialTodo: PersonalTodo = {
     id: "seed-stale",
@@ -541,4 +499,22 @@ it("auto-collapses completed top-level todos in inline mode and expands them on 
   await toggle.click();
 
   await expect.element(screen.getByRole("checkbox", { name: /Finished task/ })).toBeChecked();
+});
+
+it("pastes an image-only to-do and restores the attachment from the server", async () => {
+  using api = installTodosApiMock();
+  await using screen = await render(<PersonalTodoList inline />);
+  const input = screen.getByRole("textbox", { name: "To-do title" });
+  const image =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRysAAAAASUVORK5CYII=";
+  const bytes = Uint8Array.from(atob(image.split(",")[1]!), (byte) => byte.charCodeAt(0));
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([bytes], "paste.png", { type: "image/png" }));
+  input.element().dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData }));
+
+  await expect.element(screen.getByRole("img", { name: "Image" })).toBeVisible();
+  await screen.getByRole("button", { name: "Add to-do", exact: true }).click();
+  await vi.waitFor(() => expect(api.getServerTodos()[0]?.image).toBe(image));
+  expect(await refreshPersonalTodos()).toBe(true);
+  await expect.element(screen.getByRole("img", { name: "Image" })).toBeVisible();
 });

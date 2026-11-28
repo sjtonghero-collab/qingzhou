@@ -1,4 +1,5 @@
 import { useLocation } from "@tanstack/react-router";
+import { compressImageForStash } from "~/lib/imageCompression";
 import { cn, randomUUID } from "~/lib/utils";
 import { useGT, T, Var } from "gt-react";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -7,7 +8,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   GripVerticalIcon,
-  ListPlusIcon,
   ListTodoIcon,
   PlusIcon,
   XIcon,
@@ -19,7 +19,9 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import {
   addTodo,
+  isTodoImage,
   listTodos,
+  MAX_TODO_IMAGE_CHARS,
   normalizeTodoThreadUrl,
   setTodoCompleted,
   type PersonalTodo,
@@ -31,10 +33,6 @@ import {
   refreshPersonalTodos,
   subscribePersonalTodos,
 } from "./personalTodosStore";
-
-function doNotSubscribe() {
-  return () => {};
-}
 
 function TodoProgressRing({
   completed,
@@ -87,7 +85,6 @@ interface PersonalTodoListProps {
   defaultProject?: { key: string; name: string } | undefined;
   inline?: boolean;
   linkCurrentThread?: boolean;
-  source?: { title: string; href: string };
   /** Optional content rendered right below the inline card header (e.g. attention threads). */
   topSlot?: ReactNode;
 }
@@ -97,7 +94,6 @@ export function PersonalTodoList({
   project,
   defaultProject,
   linkCurrentThread,
-  source,
   topSlot,
 }: PersonalTodoListProps) {
   const gt = useGT();
@@ -105,15 +101,18 @@ export function PersonalTodoList({
     select: (location) => location.pathname,
   });
   const scopeLabel = project ? gt("Project to-dos") : gt("Global to-dos");
-  const dialogTitle = source ? gt("Save response as a to-do") : scopeLabel;
   const [open, setOpen] = useState(false);
   const [showCompleted, setShowCompleted] = useState(false);
   const snapshot = useSyncExternalStore(
-    source ? doNotSubscribe : subscribePersonalTodos,
-    source ? getEmptyPersonalTodosSnapshot : getPersonalTodosSnapshot,
+    subscribePersonalTodos,
+    getPersonalTodosSnapshot,
     getEmptyPersonalTodosSnapshot,
   );
-  const [title, setTitle] = useState(source?.title ?? "");
+  const [title, setTitle] = useState("");
+  const [image, setImage] = useState<string>();
+  const [readingImage, setReadingImage] = useState(false);
+  const readingImageRef = useRef(false);
+  const [imageFailed, setImageFailed] = useState(false);
   const [subtaskParentId, setSubtaskParentId] = useState<string | null>(null);
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
@@ -124,8 +123,8 @@ export function PersonalTodoList({
   const submittingSubtaskRef = useRef(false);
 
   const visibleTodos = listTodos(snapshot.todos, project?.key ?? null);
-  const readFailed = !source && snapshot.error === "load";
-  const saveFailed = localSaveFailed || (!source && snapshot.error === "save");
+  const readFailed = snapshot.error === "load";
+  const saveFailed = localSaveFailed || snapshot.error === "save";
 
   async function update(change: (current: readonly PersonalTodo[]) => readonly PersonalTodo[]) {
     setLocalSaveFailed(false);
@@ -257,17 +256,25 @@ export function PersonalTodoList({
             <button
               type="button"
               aria-label={todo.title}
-              className="flex w-full cursor-pointer items-center justify-between gap-2 text-left focus-visible:outline-ring"
+              className="flex w-full cursor-pointer flex-col items-start gap-1 text-left focus-visible:outline-ring"
               onClick={() => setEditing({ id: todo.id, title: todo.title })}
             >
               <span
                 className={cn(
-                  "min-w-0 flex-1 truncate text-xs leading-4 group-hover:text-foreground",
+                  "min-w-0 max-w-full [overflow-wrap:anywhere] text-xs leading-4 group-hover:text-foreground",
                   todo.completed ? "text-muted-foreground/80 line-through" : "text-foreground/90",
                 )}
               >
                 {todo.title}
               </span>
+              {todo.image ? (
+                <img
+                  src={todo.image}
+                  alt={gt("Image")}
+                  loading="lazy"
+                  className="max-h-32 max-w-full rounded object-contain"
+                />
+              ) : null}
             </button>
           )}
         </div>
@@ -360,25 +367,26 @@ export function PersonalTodoList({
         className="flex gap-2 px-1"
         onSubmit={(event) => {
           event.preventDefault();
-          if (submittingTodoRef.current || !title.trim()) return;
+          if (submittingTodoRef.current || readingImageRef.current || (!title.trim() && !image)) {
+            return;
+          }
           submittingTodoRef.current = true;
           setSubmittingTodo(true);
-          const threadUrl = normalizeTodoThreadUrl(
-            source?.href ?? (linkCurrentThread ? currentPathname : null),
-          );
+          const threadUrl = normalizeTodoThreadUrl(linkCurrentThread ? currentPathname : null);
           const targetProject = project ?? defaultProject;
           const todo = addTodo(
             randomUUID(),
-            title,
+            title.trim() || gt("Image"),
             targetProject?.key ?? null,
             targetProject?.name ?? null,
             threadUrl,
           );
-          void update((current) => [todo, ...current])
+          void update((current) => [image ? { ...todo, image } : todo, ...current])
             .then((ok) => {
               if (ok) {
-                setTitle(source?.title ?? "");
-                if (source) setOpen(false);
+                setTitle("");
+                setImage(undefined);
+                setImageFailed(false);
               }
             })
             .finally(() => {
@@ -395,6 +403,29 @@ export function PersonalTodoList({
             value={title}
             maxLength={300}
             onChange={(event) => setTitle(event.target.value)}
+            onPaste={(event) => {
+              const file = Array.from(event.clipboardData.files).find((entry) =>
+                entry.type.startsWith("image/"),
+              );
+              if (!file) return;
+              event.preventDefault();
+              if (readingImageRef.current || submittingTodoRef.current) return;
+              readingImageRef.current = true;
+              setReadingImage(true);
+              setImageFailed(false);
+              void compressImageForStash(file, MAX_TODO_IMAGE_CHARS)
+                .then((result) => {
+                  if (result.ok && isTodoImage(result.image.dataUrl)) {
+                    setImage(result.image.dataUrl);
+                  } else {
+                    setImageFailed(true);
+                  }
+                })
+                .finally(() => {
+                  readingImageRef.current = false;
+                  setReadingImage(false);
+                });
+            }}
           />
           <InputGroupAddon align="inline-end" inset="pill">
             <Button
@@ -403,13 +434,37 @@ export function PersonalTodoList({
               variant="ghost-muted"
               aria-label={gt("Add to-do")}
               title={gt("Add to-do")}
-              disabled={readFailed || submittingTodo || !title.trim()}
+              disabled={readFailed || submittingTodo || readingImage || (!title.trim() && !image)}
             >
               <PlusIcon aria-hidden="true" />
             </Button>
           </InputGroupAddon>
         </InputGroup>
       </form>
+      {image ? (
+        <div className="flex items-start gap-1 px-2">
+          <img
+            src={image}
+            alt={gt("Image")}
+            className="max-h-24 max-w-full rounded object-contain"
+          />
+          <Button
+            size="icon-micro"
+            type="button"
+            variant="ghost-muted"
+            aria-label={gt("Remove image")}
+            disabled={submittingTodo}
+            onClick={() => setImage(undefined)}
+          >
+            <XIcon aria-hidden="true" />
+          </Button>
+        </div>
+      ) : null}
+      {imageFailed ? (
+        <p role="alert" className="px-2 text-xs text-destructive">
+          {gt("Could not paste this image.")}
+        </p>
+      ) : null}
       {saveFailed || readFailed ? (
         <p role="alert" className="px-2 text-xs text-destructive">
           {readFailed ? (
@@ -427,12 +482,12 @@ export function PersonalTodoList({
           )}
         </p>
       ) : null}
-      {!source && visibleTodos.length === 0 && !readFailed ? (
+      {visibleTodos.length === 0 && !readFailed ? (
         <p className="px-2 py-1.5 text-xs text-muted-foreground">
           <T>No to-dos yet</T>
         </p>
       ) : null}
-      {!source && (activeTopTodos.length > 0 || completedTopTodos.length > 0) ? (
+      {activeTopTodos.length > 0 || completedTopTodos.length > 0 ? (
         <div className="max-h-60 space-y-1 overflow-auto">
           {activeTopTodos.length > 0 ? (
             <ul className="space-y-0.5">
@@ -500,36 +555,21 @@ export function PersonalTodoList({
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
-        if (nextOpen && !source && snapshot.error === "load") {
+        if (nextOpen && snapshot.error === "load") {
           void refreshPersonalTodos();
         }
       }}
     >
-      {source ? (
-        <PopoverTrigger
-          aria-label={dialogTitle}
-          title={dialogTitle}
-          render={<Button size="xs" variant="ghost-muted" />}
-        >
-          <ListPlusIcon className="size-3.5" />
-        </PopoverTrigger>
-      ) : (
-        <PopoverTrigger render={<Button size="sm" variant="ghost-muted" />}>
-          <ListTodoIcon className="size-4 shrink-0" aria-hidden="true" />
-          <span className="truncate">{scopeLabel}</span>
-          <span className="ml-auto text-xs tabular-nums">
-            {visibleTodos.filter((todo) => !todo.completed).length || null}
-          </span>
-          <ChevronDownIcon className="size-3 opacity-60" aria-hidden="true" />
-        </PopoverTrigger>
-      )}
-      <PopoverPopup
-        width="sm"
-        align="start"
-        padding="compact"
-        initialFocus={source ? undefined : false}
-      >
-        <PopoverTitle className={source ? "mb-2" : "sr-only"}>{dialogTitle}</PopoverTitle>
+      <PopoverTrigger render={<Button size="sm" variant="ghost-muted" />}>
+        <ListTodoIcon className="size-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{scopeLabel}</span>
+        <span className="ml-auto text-xs tabular-nums">
+          {visibleTodos.filter((todo) => !todo.completed).length || null}
+        </span>
+        <ChevronDownIcon className="size-3 opacity-60" aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverPopup width="sm" align="start" padding="compact" initialFocus={false}>
+        <PopoverTitle className="sr-only">{scopeLabel}</PopoverTitle>
         {content}
       </PopoverPopup>
     </Popover>
