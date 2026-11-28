@@ -3,6 +3,7 @@ import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ArtifactWallPanelView, type ArtifactFileExistence } from "./ArtifactWallPanel";
+import { ThreadDetailsArtifactsView } from "./ThreadDetailsArtifacts";
 import type { ThreadArtifactsResult } from "./extractThreadArtifacts";
 
 function makeSampleArtifacts(): ThreadArtifactsResult {
@@ -256,5 +257,90 @@ describe("ArtifactWallPanelView", () => {
     );
 
     await expect.element(screen.getByText("No artifacts in this conversation yet")).toBeVisible();
+  });
+});
+
+describe("ThreadDetailsArtifactsView", () => {
+  it("renders inline artifact rows in the right details panel and opens files, links, and the full wall", async () => {
+    const artifacts = makeSampleArtifacts();
+    const onOpenAll = vi.fn();
+    const onOpenFile = vi.fn();
+    const onRevealFile = vi.fn();
+    const onCopyText = vi.fn();
+    const onOpenExternalUrl = vi.fn();
+
+    await using screen = await render(
+      <ThreadDetailsArtifactsView
+        artifacts={artifacts}
+        environmentId={null}
+        canRevealInFolder
+        resolveFileExistence={(fullPath) =>
+          fullPath.includes("deleted-report.html") ? "missing" : "exists"
+        }
+        onOpenAll={onOpenAll}
+        onOpenFile={onOpenFile}
+        onRevealFile={onRevealFile}
+        onCopyText={onCopyText}
+        onOpenExternalUrl={onOpenExternalUrl}
+        onJumpToMessage={vi.fn()}
+      />,
+    );
+
+    await expect.element(screen.getByText("v17.png")).toBeVisible();
+    await expect.element(screen.getByText("App.tsx")).toBeVisible();
+    await expect.element(screen.getByText("Qingzhou v2 Release")).toBeVisible();
+
+    const imageRow = screen.getByRole("listitem").filter({ has: page.getByText("v17.png") });
+    await imageRow.getByText("v17.png").click();
+    expect(onOpenFile).toHaveBeenCalledWith({
+      fullPath: "D:\\T3codeWorkspace\\验收截图\\动态App\\v17.png",
+      relativePath: null,
+      kind: "image",
+      line: undefined,
+    });
+
+    await imageRow.getByRole("button", { name: "Reveal in folder" }).click({ force: true });
+    expect(onRevealFile).toHaveBeenCalledWith("D:\\T3codeWorkspace\\验收截图\\动态App\\v17.png");
+
+    await imageRow.getByRole("button", { name: "Copy path" }).click({ force: true });
+    expect(onCopyText).toHaveBeenCalledWith("D:\\T3codeWorkspace\\验收截图\\动态App\\v17.png");
+
+    const missingRow = screen
+      .getByRole("listitem")
+      .filter({ has: page.getByText("deleted-report.html") });
+    await expect.element(missingRow.getByText("File removed")).toBeVisible();
+    await expect
+      .element(missingRow.getByRole("button", { name: "Reveal in folder" }))
+      .not.toBeInTheDocument();
+
+    await screen.getByText("Qingzhou v2 Release").click();
+    expect(onOpenExternalUrl).toHaveBeenCalledWith(
+      "https://github.com/sjtonghero-collab/qingzhou/releases/tag/v2",
+    );
+
+    await screen.getByRole("button", { name: /View all/ }).click();
+    expect(onOpenAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders a compact empty row when the thread has no artifacts", async () => {
+    const onOpenAll = vi.fn();
+    await using screen = await render(
+      <ThreadDetailsArtifactsView
+        artifacts={makeEmptyArtifacts()}
+        environmentId={null}
+        canRevealInFolder={false}
+        resolveFileExistence={() => "exists"}
+        onOpenAll={onOpenAll}
+        onOpenFile={vi.fn()}
+        onRevealFile={vi.fn()}
+        onCopyText={vi.fn()}
+        onOpenExternalUrl={vi.fn()}
+        onJumpToMessage={vi.fn()}
+      />,
+    );
+
+    await expect.element(screen.getByText("None")).toBeVisible();
+    await screen.getByRole("button", { name: /Artifacts/ }).click();
+    expect(onOpenAll).toHaveBeenCalledTimes(1);
   });
 });

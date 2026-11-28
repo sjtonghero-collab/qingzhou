@@ -453,3 +453,39 @@ it("prevents duplicate todos when submitting twice while a PUT is in flight", as
   expect(api.getServerTodos()[0]?.title).toBe("Submit once only");
   expect(api.requests.filter((request) => request.method === "PUT")).toHaveLength(1);
 });
+
+it("shows all global todos inline while tagging new items with defaultProject", async () => {
+  using api = installTodosApiMock([
+    {
+      id: "other-project-todo",
+      title: "Other project task",
+      projectKey: "local:other",
+      projectName: "Other",
+      threadUrl: "/local/thread-other",
+      completed: false,
+    },
+  ]);
+
+  await using screen = await render(
+    <PersonalTodoList
+      inline
+      defaultProject={{ key: "local:ledger", name: "Ledger" }}
+      linkCurrentThread
+    />,
+    { router: "/local/thread-current" },
+  );
+
+  await expect.element(screen.getByRole("checkbox", { name: /Other project task/ })).toBeVisible();
+  await screen.getByRole("textbox", { name: "To-do title" }).fill("Tagged global task");
+  await screen.getByRole("button", { name: "Add to-do", exact: true }).click();
+
+  await vi.waitFor(() => {
+    expect(api.getServerTodos()).toHaveLength(2);
+  });
+  expect(api.getServerTodos()[0]).toMatchObject({
+    title: "Tagged global task",
+    projectKey: "local:ledger",
+    projectName: "Ledger",
+    threadUrl: "/local/thread-current",
+  });
+});

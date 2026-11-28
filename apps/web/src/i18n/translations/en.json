@@ -13100,5 +13100,24 @@
   "34747f291bdc0d6f": "Artifacts",
   "b79392f41d3bfaba": "No artifacts in this conversation yet",
   "5b9e73e534f0bb40": "No artifacts in this category",
-  "087fc490e4915410": "Modified files, generated images, documents, external links, and turn summaries will appear here automatically."
+  "087fc490e4915410": "Modified files, generated images, documents, external links, and turn summaries will appear here automatically.",
+  "a87212dee280b4c9": "None",
+  "c8e353aa1f868064": [
+    "View all (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "afb00b01f890a052": [
+    "Open full artifact wall (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ]
 }

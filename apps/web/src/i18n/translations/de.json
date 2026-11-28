@@ -13092,5 +13092,24 @@
   "34747f291bdc0d6f": "Artefakte",
   "b79392f41d3bfaba": "Noch keine Artefakte in dieser Unterhaltung",
   "5b9e73e534f0bb40": "Keine Artefakte in dieser Kategorie",
-  "087fc490e4915410": "Geänderte Dateien, erzeugte Bilder, Dokumente, externe Links und Zusammenfassungen erscheinen hier automatisch."
+  "087fc490e4915410": "Geänderte Dateien, erzeugte Bilder, Dokumente, externe Links und Zusammenfassungen erscheinen hier automatisch.",
+  "a87212dee280b4c9": "Keine",
+  "c8e353aa1f868064": [
+    "Alle ansehen (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "afb00b01f890a052": [
+    "Vollständige Artefaktwand öffnen (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ]
 }

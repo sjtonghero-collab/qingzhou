@@ -24,6 +24,7 @@ import { useState, type ComponentProps } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { PersonalTodoList } from "../personal-todos/PersonalTodoList";
+import { ThreadDetailsArtifacts } from "../artifacts/ThreadDetailsArtifacts";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
@@ -42,7 +43,7 @@ import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { cn } from "../../lib/utils";
-import { LayersIcon, SlidersHorizontalIcon } from "lucide-react";
+import { SlidersHorizontalIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -330,39 +331,30 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               ) : null}
 
               {props.onOpenArtifacts && !props.draftId && density !== "essential" ? (
-                <ThreadDetailsSection
-                  headingId="thread-details-artifacts"
-                  title={gt("Artifacts")}
-                  showHeading={false}
-                >
-                  <ThreadDetailsControl
-                    size="xs"
-                    variant="ghost"
-                    part="row"
-                    panel
-                    onClick={props.onOpenArtifacts}
-                  >
-                    <LayersIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-                    <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                      <T>Artifacts</T>
-                    </span>
-                  </ThreadDetailsControl>
-                </ThreadDetailsSection>
+                <ThreadDetailsArtifacts
+                  threadRef={activeThreadRef}
+                  workspaceRoot={props.gitCwd ?? project?.workspaceRoot ?? undefined}
+                  availableEditors={props.availableEditors}
+                  onOpenAll={props.onOpenArtifacts}
+                />
               ) : null}
 
-              {project && density !== "essential" ? (
+              {density !== "essential" ? (
                 <ThreadDetailsSection
-                  headingId="thread-details-project-todos"
-                  title={gt("Project to-dos")}
+                  headingId="thread-details-global-todos"
+                  title={gt("Global to-dos")}
                   showHeading={false}
                 >
                   <div>
                     <PersonalTodoList
-                      key={`${project.environmentId}:${project.workspaceRoot}`}
-                      project={{
-                        key: `${project.environmentId}:${project.workspaceRoot}`,
-                        name: project.title,
-                      }}
+                      defaultProject={
+                        project
+                          ? {
+                              key: `${project.environmentId}:${project.workspaceRoot}`,
+                              name: project.title,
+                            }
+                          : undefined
+                      }
                       inline
                       linkCurrentThread={props.isServerThread}
                     />

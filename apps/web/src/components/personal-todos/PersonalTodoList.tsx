@@ -37,6 +37,8 @@ function doNotSubscribe() {
 
 interface PersonalTodoListProps {
   project?: { key: string; name: string };
+  /** Metadata tag applied to new items without filtering the visible list (used for unified global to-dos). */
+  defaultProject?: { key: string; name: string } | undefined;
   inline?: boolean;
   linkCurrentThread?: boolean;
   source?: { title: string; href: string };
@@ -45,6 +47,7 @@ interface PersonalTodoListProps {
 export function PersonalTodoList({
   inline,
   project,
+  defaultProject,
   linkCurrentThread,
   source,
 }: PersonalTodoListProps) {
@@ -253,11 +256,12 @@ export function PersonalTodoList({
           const threadUrl = normalizeTodoThreadUrl(
             source?.href ?? (linkCurrentThread ? currentPathname : null),
           );
+          const targetProject = project ?? defaultProject;
           const todo = addTodo(
             randomUUID(),
             title,
-            project?.key ?? null,
-            project?.name ?? null,
+            targetProject?.key ?? null,
+            targetProject?.name ?? null,
             threadUrl,
           );
           void update((current) => [todo, ...current])

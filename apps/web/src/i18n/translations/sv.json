@@ -13099,5 +13099,24 @@
   "34747f291bdc0d6f": "Artefakter",
   "b79392f41d3bfaba": "Inga artefakter i den här konversationen ännu",
   "5b9e73e534f0bb40": "Inga artefakter i den här kategorin",
-  "087fc490e4915410": "Ändrade filer, genererade bilder, dokument, externa länkar och sammanfattningar visas här automatiskt."
+  "087fc490e4915410": "Ändrade filer, genererade bilder, dokument, externa länkar och sammanfattningar visas här automatiskt.",
+  "a87212dee280b4c9": "Inga",
+  "c8e353aa1f868064": [
+    "Visa alla (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "afb00b01f890a052": [
+    "Öppna hela artefaktväggen (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ]
 }

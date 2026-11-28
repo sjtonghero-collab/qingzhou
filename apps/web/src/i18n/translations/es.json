@@ -13087,5 +13087,24 @@
   "34747f291bdc0d6f": "Artefactos",
   "b79392f41d3bfaba": "Aún no hay artefactos en esta conversación",
   "5b9e73e534f0bb40": "No hay artefactos en esta categoría",
-  "087fc490e4915410": "Los archivos modificados, imágenes generadas, documentos, enlaces externos y resúmenes aparecerán aquí automáticamente."
+  "087fc490e4915410": "Los archivos modificados, imágenes generadas, documentos, enlaces externos y resúmenes aparecerán aquí automáticamente.",
+  "a87212dee280b4c9": "Ninguno",
+  "c8e353aa1f868064": [
+    "Ver todo (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "afb00b01f890a052": [
+    "Abrir muro completo de artefactos (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ]
 }
