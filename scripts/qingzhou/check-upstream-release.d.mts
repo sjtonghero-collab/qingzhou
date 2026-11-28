@@ -47,3 +47,18 @@ export function isCommitAncestor(
   ref?: string,
   options?: { readonly cwd?: string },
 ): boolean;
+
+export function isCommitSynced(
+  candidateSha: string | null | undefined,
+  lastSyncedSha: string,
+  options?: { readonly cwd?: string },
+): boolean;
+
+export function evaluateRepoUpstreamSync(input: {
+  readonly cwd?: string;
+  readonly latestStable?: UpstreamReleaseRef | null;
+  readonly latestNightly?: UpstreamReleaseRef | null;
+  readonly upstreamMainSha?: string | null;
+  readonly forceNightly?: boolean;
+  readonly now: Date | string | number;
+}): UpstreamSyncDecision;

@@ -8,7 +8,11 @@ import * as NodeURL from "node:url";
 
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { syncUpstream } from "./sync-upstream.mjs";
+import {
+  readUpstreamSyncState,
+  syncUpstream,
+  UPSTREAM_SYNC_STATE_REL_PATH,
+} from "./sync-upstream.mjs";
 
 const tempDirs: string[] = [];
 
@@ -38,6 +42,18 @@ function writeText(root: string, relativePath: string, contents: string): void {
   NodeFS.writeFileSync(filePath, contents, "utf8");
 }
 
+function writeSyncState(
+  root: string,
+  state: {
+    upstreamRepo: string;
+    lastSyncedSha: string;
+    lastSyncedTag: string;
+    syncedAt: string;
+  },
+): void {
+  writeText(root, UPSTREAM_SYNC_STATE_REL_PATH, `${JSON.stringify(state, null, 2)}\n`);
+}
+
 function initBaseFixtureRepo() {
   const repoDir = createTempDir("qingzhou-sync-test-");
   git(repoDir, ["init", "--initial-branch=main"]);
@@ -51,18 +67,30 @@ function initBaseFixtureRepo() {
   writeText(repoDir, ".github/workflows/release.yml", "name: Upstream Release\n");
   git(repoDir, ["add", "."]);
   git(repoDir, ["commit", "-m", "chore: initial upstream base"]);
+  const baseSha = git(repoDir, ["rev-parse", "HEAD"]);
 
-  // Fork branch removes upstream workflows and installs Qingzhou's workflow.
+  // Fork branch removes upstream workflows, installs Qingzhou's workflow, and writes sync watermark.
   git(repoDir, ["branch", "upstream-main"]);
   NodeFS.rmSync(NodePath.join(repoDir, ".github/workflows/ci.yml"));
   NodeFS.rmSync(NodePath.join(repoDir, ".github/workflows/release.yml"));
   const qingzhouWorkflow = "name: Qingzhou Sync and Release\non:\n  workflow_dispatch:\n";
   writeText(repoDir, ".github/workflows/qingzhou-sync-release.yml", qingzhouWorkflow);
   writeText(repoDir, "src/qingzhou.txt", "qingzhou-custom\n");
+  writeSyncState(repoDir, {
+    upstreamRepo: "pingdotgg/t3code",
+    lastSyncedSha: baseSha,
+    lastSyncedTag: "",
+    syncedAt: "2026-11-28T00:00:00Z",
+  });
   git(repoDir, ["add", "-A"]);
   git(repoDir, ["commit", "-m", "feat(qingzhou): customize repo and workflows"]);
 
-  return { repoDir, qingzhouWorkflow };
+  return { repoDir, qingzhouWorkflow, baseSha };
+}
+
+function getHeadParentShas(repoDir: string): string[] {
+  const tokens = git(repoDir, ["rev-list", "--parents", "-n", "1", "HEAD"]).split(/\s+/);
+  return tokens.slice(1);
 }
 
 afterEach(() => {
@@ -73,8 +101,9 @@ afterEach(() => {
 });
 
 describe("syncUpstream", () => {
-  it("merges upstream commits while discarding upstream .github/workflows changes", () => {
+  it("creates a single-parent 3-way merge commit, keeps .github/workflows unchanged, and updates watermark", () => {
     const { repoDir, qingzhouWorkflow } = initBaseFixtureRepo();
+    const headBefore = git(repoDir, ["rev-parse", "HEAD"]);
 
     // Advance upstream with workflow edits (modify/delete conflict), workflow additions, and app code.
     git(repoDir, ["checkout", "upstream-main"]);
@@ -91,12 +120,24 @@ describe("syncUpstream", () => {
       cwd: repoDir,
       targetRef: upstreamSha,
       label: "v0.1.14",
+      now: "2026-11-28T06:00:00Z",
     });
 
     expect(result.status).toBe("merged");
     expect(result.resolvedSha).toBe(upstreamSha);
+    expect(result.lastSyncedSha).toBe(upstreamSha);
+    expect(result.discardedWorkflowPaths).toEqual([
+      ".github/workflows/ci.yml",
+      ".github/workflows/new.yml",
+    ]);
 
-    // Workflows directory must match pre-merge HEAD byte-for-byte with zero diff in the merge commit.
+    // Single parent only: never pulls upstream workflow-modifying commits into push ancestry.
+    expect(getHeadParentShas(repoDir)).toEqual([headBefore]);
+    expect(git(repoDir, ["diff", "--name-only", "HEAD~1", "HEAD", "--", ".github/workflows"])).toBe(
+      "",
+    );
+
+    // Workflows directory must match pre-merge HEAD byte-for-byte.
     const workflowEntries = NodeFS.readdirSync(
       NodePath.join(repoDir, ".github/workflows"),
     ).toSorted();
@@ -107,9 +148,14 @@ describe("syncUpstream", () => {
         "utf8",
       ),
     ).toBe(qingzhouWorkflow);
-    expect(git(repoDir, ["diff", "--name-only", "HEAD~1", "HEAD", "--", ".github/workflows"])).toBe(
-      "",
-    );
+
+    // Watermark updated to new upstream SHA.
+    expect(readUpstreamSyncState(repoDir)).toEqual({
+      upstreamRepo: "pingdotgg/t3code",
+      lastSyncedSha: upstreamSha,
+      lastSyncedTag: "v0.1.14",
+      syncedAt: "2026-11-28T06:00:00Z",
+    });
 
     // Business changes from both upstream and Qingzhou are preserved.
     expect(NodeFS.readFileSync(NodePath.join(repoDir, "src/app.txt"), "utf8")).toBe(
@@ -124,8 +170,99 @@ describe("syncUpstream", () => {
     expect(git(repoDir, ["status", "--porcelain"])).toBe("");
   });
 
-  it("completes a merge commit cleanly when upstream only touched .github/workflows", () => {
+  it("cleanly performs two consecutive single-parent 3-way syncs while preserving Qingzhou customizations", () => {
     const { repoDir, qingzhouWorkflow } = initBaseFixtureRepo();
+
+    // First upstream commit (business + workflow edits).
+    git(repoDir, ["checkout", "upstream-main"]);
+    writeText(repoDir, ".github/workflows/ci.yml", "name: Upstream CI v2\n");
+    writeText(repoDir, "src/app.txt", "line1\nline2\nupstream-v1\n");
+    writeText(repoDir, "src/upstream-v1.txt", "v1\n");
+    git(repoDir, ["add", "-A"]);
+    git(repoDir, ["commit", "-m", "feat: upstream round 1"]);
+    const upstreamSha1 = git(repoDir, ["rev-parse", "HEAD"]);
+
+    // First sync on main.
+    git(repoDir, ["checkout", "main"]);
+    const headBeforeSync1 = git(repoDir, ["rev-parse", "HEAD"]);
+    const sync1 = syncUpstream({
+      cwd: repoDir,
+      targetRef: upstreamSha1,
+      label: "v0.1.15-nightly.20261128.1",
+      now: "2026-11-28T21:17:00Z",
+    });
+    expect(sync1.status).toBe("merged");
+    expect(getHeadParentShas(repoDir)).toEqual([headBeforeSync1]);
+    expect(readUpstreamSyncState(repoDir).lastSyncedSha).toBe(upstreamSha1);
+
+    // Local Qingzhou customization added between sync 1 and sync 2.
+    writeText(repoDir, "src/qingzhou-extra.txt", "qingzhou-round2\n");
+    git(repoDir, ["add", "src/qingzhou-extra.txt"]);
+    git(repoDir, ["commit", "-m", "feat(qingzhou): add extra customization"]);
+    const headBeforeSync2 = git(repoDir, ["rev-parse", "HEAD"]);
+
+    // Second upstream commit builds on round 1 (business + workflow edits + deletions).
+    git(repoDir, ["checkout", "upstream-main"]);
+    writeText(repoDir, ".github/workflows/ci.yml", "name: Upstream CI v3\n");
+    writeText(repoDir, ".github/workflows/brand-new.yml", "name: Brand New\n");
+    writeText(repoDir, "src/app.txt", "line1\nline2\nupstream-v1\nupstream-v2\n");
+    writeText(repoDir, "src/upstream-v2.txt", "v2\n");
+    git(repoDir, ["add", "-A"]);
+    git(repoDir, ["commit", "-m", "feat: upstream round 2"]);
+    const upstreamSha2 = git(repoDir, ["rev-parse", "HEAD"]);
+
+    // Second sync uses upstreamSha1 as merge-base and cleanly merges round 2.
+    git(repoDir, ["checkout", "main"]);
+    const sync2 = syncUpstream({
+      cwd: repoDir,
+      targetRef: upstreamSha2,
+      label: "v0.1.15-nightly.20261129.2",
+      now: "2026-11-29T21:17:00Z",
+    });
+
+    expect(sync2.status).toBe("merged");
+    expect(sync2.lastSyncedSha).toBe(upstreamSha2);
+    expect(getHeadParentShas(repoDir)).toEqual([headBeforeSync2]);
+    expect(git(repoDir, ["diff", "--name-only", "HEAD~1", "HEAD", "--", ".github/workflows"])).toBe(
+      "",
+    );
+    expect(NodeFS.readdirSync(NodePath.join(repoDir, ".github/workflows")).toSorted()).toEqual([
+      "qingzhou-sync-release.yml",
+    ]);
+    expect(
+      NodeFS.readFileSync(
+        NodePath.join(repoDir, ".github/workflows/qingzhou-sync-release.yml"),
+        "utf8",
+      ),
+    ).toBe(qingzhouWorkflow);
+
+    expect(readUpstreamSyncState(repoDir)).toEqual({
+      upstreamRepo: "pingdotgg/t3code",
+      lastSyncedSha: upstreamSha2,
+      lastSyncedTag: "v0.1.15-nightly.20261129.2",
+      syncedAt: "2026-11-29T21:17:00Z",
+    });
+    expect(NodeFS.readFileSync(NodePath.join(repoDir, "src/app.txt"), "utf8")).toBe(
+      "line1\nline2\nupstream-v1\nupstream-v2\n",
+    );
+    expect(NodeFS.readFileSync(NodePath.join(repoDir, "src/upstream-v1.txt"), "utf8")).toBe("v1\n");
+    expect(NodeFS.readFileSync(NodePath.join(repoDir, "src/upstream-v2.txt"), "utf8")).toBe("v2\n");
+    expect(NodeFS.readFileSync(NodePath.join(repoDir, "src/qingzhou.txt"), "utf8")).toBe(
+      "qingzhou-custom\n",
+    );
+    expect(NodeFS.readFileSync(NodePath.join(repoDir, "src/qingzhou-extra.txt"), "utf8")).toBe(
+      "qingzhou-round2\n",
+    );
+    expect(git(repoDir, ["status", "--porcelain"])).toBe("");
+
+    // Re-syncing either upstreamSha1 or upstreamSha2 is now up-to-date.
+    expect(syncUpstream({ cwd: repoDir, targetRef: upstreamSha1 }).status).toBe("up-to-date");
+    expect(syncUpstream({ cwd: repoDir, targetRef: upstreamSha2 }).status).toBe("up-to-date");
+  });
+
+  it("advances watermark cleanly with single parent when upstream only touched .github/workflows", () => {
+    const { repoDir, qingzhouWorkflow } = initBaseFixtureRepo();
+    const headBefore = git(repoDir, ["rev-parse", "HEAD"]);
 
     git(repoDir, ["checkout", "upstream-main"]);
     writeText(repoDir, ".github/workflows/release.yml", "name: Upstream Release v2\n");
@@ -137,9 +274,14 @@ describe("syncUpstream", () => {
     git(repoDir, ["checkout", "main"]);
     const merged = syncUpstream({ cwd: repoDir, targetRef: upstreamSha });
     expect(merged.status).toBe("merged");
+    expect(getHeadParentShas(repoDir)).toEqual([headBefore]);
     expect(git(repoDir, ["diff", "--name-only", "HEAD~1", "HEAD", "--", ".github/workflows"])).toBe(
       "",
     );
+    expect(git(repoDir, ["diff", "--name-only", "HEAD~1", "HEAD"])).toBe(
+      UPSTREAM_SYNC_STATE_REL_PATH,
+    );
+    expect(readUpstreamSyncState(repoDir).lastSyncedSha).toBe(upstreamSha);
     expect(
       NodeFS.readFileSync(
         NodePath.join(repoDir, ".github/workflows/qingzhou-sync-release.yml"),
@@ -147,18 +289,22 @@ describe("syncUpstream", () => {
       ),
     ).toBe(qingzhouWorkflow);
 
-    // Second sync against the same SHA must see it as an ancestor and skip.
+    // Second sync against the same SHA must see it via lastSyncedSha and skip.
     const second = syncUpstream({ cwd: repoDir, targetRef: upstreamSha });
     expect(second.status).toBe("up-to-date");
   });
 
-  it("reports structured conflict status and leaves worktree clean on merge conflict", () => {
+  it("reports structured conflict status and leaves worktree and watermark untouched on merge conflict", () => {
     const { repoDir, qingzhouWorkflow } = initBaseFixtureRepo();
 
     writeText(repoDir, "src/shared.txt", "qingzhou-version\n");
     git(repoDir, ["add", "src/shared.txt"]);
     git(repoDir, ["commit", "-m", "feat(qingzhou): edit shared file"]);
     const headBefore = git(repoDir, ["rev-parse", "HEAD"]);
+    const stateBefore = NodeFS.readFileSync(
+      NodePath.join(repoDir, UPSTREAM_SYNC_STATE_REL_PATH),
+      "utf8",
+    );
 
     git(repoDir, ["checkout", "upstream-main"]);
     writeText(repoDir, "src/shared.txt", "upstream-conflicting-version\n");
@@ -178,6 +324,9 @@ describe("syncUpstream", () => {
     expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(headBefore);
     expect(git(repoDir, ["status", "--porcelain"])).toBe("");
     expect(NodeFS.existsSync(NodePath.join(repoDir, ".git/MERGE_HEAD"))).toBe(false);
+    expect(NodeFS.readFileSync(NodePath.join(repoDir, UPSTREAM_SYNC_STATE_REL_PATH), "utf8")).toBe(
+      stateBefore,
+    );
     expect(
       NodeFS.readFileSync(
         NodePath.join(repoDir, ".github/workflows/qingzhou-sync-release.yml"),
@@ -186,9 +335,8 @@ describe("syncUpstream", () => {
     ).toBe(qingzhouWorkflow);
   });
 
-  it("returns up-to-date without creating an empty commit when target is already an ancestor", () => {
-    const { repoDir } = initBaseFixtureRepo();
-    const baseSha = git(repoDir, ["rev-parse", "upstream-main"]);
+  it("returns up-to-date without creating an empty commit when target is already synced", () => {
+    const { repoDir, baseSha } = initBaseFixtureRepo();
     const headBefore = git(repoDir, ["rev-parse", "HEAD"]);
 
     const result = syncUpstream({ cwd: repoDir, targetRef: baseSha });
@@ -197,17 +345,22 @@ describe("syncUpstream", () => {
       status: "up-to-date",
       targetRef: baseSha,
       headSha: headBefore,
+      lastSyncedSha: baseSha,
     });
     expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(headBefore);
   });
 });
 
 describe("Qingzhou workflow compliance", () => {
-  it("keeps only qingzhou-sync-release.yml on public runners with unsigned Windows nightly publishing", () => {
+  it("keeps only qingzhou-sync-release.yml on public runners with single-parent sync and unsigned Windows publishing", () => {
     const repoRoot = NodePath.resolve(NodeURL.fileURLToPath(new URL("../..", import.meta.url)));
     const workflowsDir = NodePath.join(repoRoot, ".github", "workflows");
     const files = NodeFS.readdirSync(workflowsDir).toSorted();
     expect(files).toEqual(["qingzhou-sync-release.yml"]);
+
+    const syncState = readUpstreamSyncState(repoRoot);
+    expect(syncState.upstreamRepo).toBe("pingdotgg/t3code");
+    expect(syncState.lastSyncedSha).toMatch(/^[0-9a-f]{40}$/);
 
     const workflowRaw = NodeFS.readFileSync(
       NodePath.join(workflowsDir, "qingzhou-sync-release.yml"),
@@ -224,6 +377,13 @@ describe("Qingzhou workflow compliance", () => {
     expect(workflowRaw).toContain("T3CODE_RELAY_URL");
     expect(workflowRaw).toContain("updaterCacheDirName: qingzhou-updater");
     expect(workflowRaw).toContain("publisherName");
+    expect(workflowRaw).toContain("steps.verify_qingzhou.outcome == 'failure'");
+    expect(workflowRaw).toContain("steps.push_main.outcome == 'failure'");
+    expect(workflowRaw).toContain("git rev-list --parents -n 1 HEAD");
+    expect(workflowRaw).toContain("apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts");
+    expect(workflowRaw).toContain(
+      "vp run --filter @t3tools/desktop --filter t3 --filter @t3tools/web --filter @t3tools/scripts typecheck",
+    );
 
     const requireFromServer = NodeModule.createRequire(
       NodePath.join(repoRoot, "apps/server/package.json"),
@@ -234,7 +394,13 @@ describe("Qingzhou workflow compliance", () => {
           schedule: Array<{ cron: string }>;
           workflow_dispatch: { inputs: { mode: { options: string[]; default: string } } };
         };
-        jobs: Record<string, { "runs-on": string }>;
+        jobs: Record<
+          string,
+          {
+            "runs-on": string;
+            steps?: Array<{ id?: string; shell?: string; run?: string }>;
+          }
+        >;
       };
     };
     const parsed = YAML.parse(workflowRaw);
@@ -249,5 +415,9 @@ describe("Qingzhou workflow compliance", () => {
     expect(parsed.jobs.check?.["runs-on"]).toBe("ubuntu-latest");
     expect(parsed.jobs.sync?.["runs-on"]).toBe("ubuntu-latest");
     expect(parsed.jobs["build-win"]?.["runs-on"]).toBe("windows-latest");
+
+    const pnpmStoreStep = parsed.jobs["build-win"]?.steps?.find((step) => step.id === "pnpm_store");
+    expect(pnpmStoreStep?.shell).toBe("bash");
+    expect(pnpmStoreStep?.run).toContain('echo "path=$store_dir" >> "$GITHUB_OUTPUT"');
   });
 });

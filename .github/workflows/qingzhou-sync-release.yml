@@ -114,7 +114,13 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch --no-tags https://github.com/pingdotgg/t3code.git "$TARGET_REF"
+          LAST_SYNCED_SHA="$(jq -r '.lastSyncedSha // empty' .qingzhou/upstream-sync.json)"
+          UPSTREAM_REPO="$(jq -r '.upstreamRepo // "pingdotgg/t3code"' .qingzhou/upstream-sync.json)"
+          fetch_refs=("$TARGET_REF")
+          if [[ -n "$LAST_SYNCED_SHA" && "$LAST_SYNCED_SHA" != "$TARGET_REF" ]]; then
+            fetch_refs+=("$LAST_SYNCED_SHA")
+          fi
+          git fetch --no-tags "https://github.com/${UPSTREAM_REPO}.git" "${fetch_refs[@]}"
 
       - name: Merge upstream while preserving Qingzhou workflows
         id: merge
@@ -152,7 +158,7 @@ jobs:
           CONFLICTS="$(jq -r '.conflictFiles[] | "- `" + . + "`"' "$RUNNER_TEMP/sync-result.json")"
 
           cat > "$RUNNER_TEMP/conflict-issue.md" <<EOF
-          自动同步上游 \`pingdotgg/t3code\` 时发生合并冲突，本次同步已自动 \`git merge --abort\` 并中止发版，用户本机现有版本不受影响。
+          自动同步上游 \`pingdotgg/t3code\` 时发生合并冲突，本次同步未修改工作区并已自动中止发版，用户本机现有版本不受影响。
 
           - **触发原因**：\`${SYNC_REASON}\`
           - **目标上游版本 / Commit**：\`${TARGET_TAG:-n/a}\` (\`${TARGET_REF}\`)
@@ -215,6 +221,7 @@ jobs:
         run: |
           set -euo pipefail
           vp run i18n:check
+          vp run --filter @t3tools/desktop --filter t3 --filter @t3tools/web --filter @t3tools/scripts typecheck
           vp test run \
             apps/desktop/src/app/DesktopApp.test.ts \
             apps/desktop/src/app/DesktopAppIdentity.test.ts \
@@ -231,12 +238,13 @@ jobs:
             apps/web/src/components/personal-todos/PersonalTodoList.browser.test.tsx \
             apps/web/src/components/chat/RecentTurnUsage.test.ts \
             apps/web/src/components/chat/RecentTurnUsage.browser.test.tsx \
+            apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts \
             apps/web/src/components/chat/useUsageLimitsPanel.test.ts \
             scripts/qingzhou/check-upstream-release.test.ts \
             scripts/qingzhou/sync-upstream.test.ts
 
       - name: Open or update verification failure issue
-        if: failure() && steps.merge.outputs.status == 'merged'
+        if: failure() && steps.verify_qingzhou.outcome == 'failure'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -250,7 +258,7 @@ jobs:
           ISSUE_TITLE="[Qingzhou] 上游同步后青舟定制测试失败，已中止发版"
 
           cat > "$RUNNER_TEMP/test-failure-issue.md" <<EOF
-          上游 \`pingdotgg/t3code\` 合并未产生冲突，但青舟定制核心测试或 \`i18n:check\` 未通过。已中止推送 \`main\` 与 Windows 打包，不会发布坏包。
+          上游 \`pingdotgg/t3code\` 合并未产生冲突，但青舟定制核心测试、\`typecheck\` 或 \`i18n:check\` 未通过。已中止推送 \`main\` 与 Windows 打包，不会发布坏包。
 
           - **触发原因**：\`${SYNC_REASON}\`
           - **目标上游版本 / Commit**：\`${TARGET_TAG:-n/a}\` (\`${TARGET_REF}\`)
@@ -267,16 +275,53 @@ jobs:
           fi
 
       - name: Guard workflow isolation and push main
+        id: push_main
         if: steps.merge.outputs.status == 'merged'
         shell: bash
         run: |
           set -euo pipefail
+          read -r -a parent_tokens <<< "$(git rev-list --parents -n 1 HEAD)"
+          if [[ "${#parent_tokens[@]}" -ne 2 ]]; then
+            echo "::error::Expected single-parent sync commit, got ${#parent_tokens[@]} tokens: ${parent_tokens[*]}"
+            exit 1
+          fi
           workflow_diff="$(git diff --name-only HEAD~1 HEAD -- .github/workflows)"
           if [[ -n "$workflow_diff" ]]; then
-            echo "::error::Merge commit unexpectedly modified .github/workflows: $workflow_diff"
+            echo "::error::Sync commit unexpectedly modified .github/workflows: $workflow_diff"
             exit 1
           fi
           git push origin HEAD:main
+
+      - name: Open or update push failure issue
+        if: failure() && steps.push_main.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_REF: ${{ needs.check.outputs.target_ref }}
+          TARGET_TAG: ${{ needs.check.outputs.target_tag }}
+          SYNC_REASON: ${{ needs.check.outputs.reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          ISSUE_TITLE="[Qingzhou] 上游同步提交推送 main 失败，需要检查"
+
+          cat > "$RUNNER_TEMP/push-failure-issue.md" <<EOF
+          上游 \`pingdotgg/t3code\` 已完成单父节点 3-way 合并并通过校验，但推送 \`main\` 失败（可能是远端分支保护、并发推送冲突或仓库权限限制）。本次发版已中止。
+
+          - **触发原因**：\`${SYNC_REASON}\`
+          - **目标上游版本 / Commit**：\`${TARGET_TAG:-n/a}\` (\`${TARGET_REF}\`)
+          - **工作流运行链接**：${RUN_URL}
+
+          请查看上方运行日志排查推送失败原因后重试。
+          EOF
+
+          EXISTING="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg title "$ISSUE_TITLE" '.[] | select(.title == $title) | .number' | head -n 1)"
+          if [[ -n "$EXISTING" ]]; then
+            gh issue comment "$EXISTING" --body-file "$RUNNER_TEMP/push-failure-issue.md"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/push-failure-issue.md"
+          fi
 
       - name: Record synced commit SHA
         id: record_sha
@@ -312,8 +357,13 @@ jobs:
 
       - name: Resolve pnpm store path
         id: pnpm_store
-        shell: pwsh
-        run: '"path=$(vp pm cache dir)" >> $env:GITHUB_OUTPUT'
+        shell: bash
+        run: |
+          set -euo pipefail
+          vp pm cache dir >/dev/null
+          store_dir="$(vp pm cache dir | tr -d '\r' | tail -n 1)"
+          test -n "$store_dir"
+          echo "path=$store_dir" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

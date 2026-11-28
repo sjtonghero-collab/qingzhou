@@ -2,30 +2,37 @@
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
 const WORKFLOWS_PREFIX = ".github/workflows/";
+export const UPSTREAM_SYNC_STATE_REL_PATH = ".qingzhou/upstream-sync.json";
+const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/i;
 
 /**
  * @param {string} cwd
  * @param {readonly string[]} args
+ * @param {{ input?: string; env?: NodeJS.ProcessEnv }} [options]
  */
-function runGit(cwd, args) {
+function runGit(cwd, args, options = {}) {
   return NodeChildProcess.spawnSync("git", args, {
     cwd,
     encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [options.input !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
+    ...(options.input !== undefined ? { input: options.input } : {}),
+    ...(options.env ? { env: options.env } : {}),
   });
 }
 
 /**
  * @param {string} cwd
  * @param {readonly string[]} args
+ * @param {{ input?: string; env?: NodeJS.ProcessEnv }} [options]
  */
-function runGitOrThrow(cwd, args) {
-  const result = runGit(cwd, args);
+function runGitOrThrow(cwd, args, options = {}) {
+  const result = runGit(cwd, args, options);
   if (result.status !== 0) {
     throw new Error(
       `git ${args.join(" ")} failed (exit ${result.status}): ${(result.stderr || result.stdout).trim()}`,
@@ -52,14 +59,86 @@ function parseNullDelimitedPaths(rawNullDelimited) {
 }
 
 /**
- * @param {string} cwd
+ * @param {string} stdout
+ * @param {number | null} exitStatus
  */
-function abortMergeQuietly(cwd) {
-  runGit(cwd, ["merge", "--abort"]);
+function parseMergeTreeOutput(stdout, exitStatus) {
+  const tokens = stdout.split("\0");
+  const treeOid = tokens[0]?.trim() ?? "";
+  if (!FULL_SHA_PATTERN.test(treeOid)) {
+    throw new Error(`Unexpected git merge-tree output: ${JSON.stringify(stdout.slice(0, 300))}`);
+  }
+
+  /** @type {string[]} */
+  const conflictedPaths = [];
+  if (exitStatus === 1) {
+    for (let index = 1; index < tokens.length; index += 1) {
+      const token = tokens[index];
+      if (!token) {
+        break;
+      }
+      conflictedPaths.push(token);
+    }
+  }
+
+  return {
+    treeOid: treeOid.toLowerCase(),
+    conflictedPaths,
+  };
 }
 
-// Merge targetRef into HEAD while keeping .github/workflows/ byte-for-byte identical to HEAD.
-export function syncUpstream({ cwd = process.cwd(), targetRef, label, commitMessage }) {
+/**
+ * @param {string} [cwd]
+ */
+export function readUpstreamSyncState(cwd = process.cwd()) {
+  const statePath = NodePath.join(cwd, UPSTREAM_SYNC_STATE_REL_PATH);
+  if (!NodeFS.existsSync(statePath)) {
+    throw new Error(`Missing upstream sync state file: ${UPSTREAM_SYNC_STATE_REL_PATH}`);
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(NodeFS.readFileSync(statePath, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `Invalid JSON in ${UPSTREAM_SYNC_STATE_REL_PATH}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    typeof parsed.upstreamRepo !== "string" ||
+    parsed.upstreamRepo.trim().length === 0 ||
+    typeof parsed.lastSyncedSha !== "string" ||
+    !FULL_SHA_PATTERN.test(parsed.lastSyncedSha.trim())
+  ) {
+    throw new Error(
+      `Invalid ${UPSTREAM_SYNC_STATE_REL_PATH}: expected upstreamRepo and 40-char lastSyncedSha.`,
+    );
+  }
+
+  return {
+    upstreamRepo: parsed.upstreamRepo.trim(),
+    lastSyncedSha: parsed.lastSyncedSha.trim().toLowerCase(),
+    lastSyncedTag: typeof parsed.lastSyncedTag === "string" ? parsed.lastSyncedTag : "",
+    syncedAt: typeof parsed.syncedAt === "string" ? parsed.syncedAt : "",
+  };
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} ancestorSha
+ * @param {string} descendantRef
+ */
+function isAncestor(cwd, ancestorSha, descendantRef) {
+  return runGit(cwd, ["merge-base", "--is-ancestor", ancestorSha, descendantRef]).status === 0;
+}
+
+// Perform a single-parent 3-way merge from lastSyncedSha -> targetRef into HEAD while keeping
+// .github/workflows/ byte-for-byte identical to HEAD and advancing .qingzhou/upstream-sync.json.
+export function syncUpstream({ cwd = process.cwd(), targetRef, label, commitMessage, now }) {
   if (!targetRef || targetRef.trim().length === 0) {
     throw new Error("targetRef is required.");
   }
@@ -69,112 +148,198 @@ export function syncUpstream({ cwd = process.cwd(), targetRef, label, commitMess
     throw new Error(`Working tree is not clean before upstream sync:\n${dirtyStatus}`);
   }
 
-  const headSha = runGitOrThrow(cwd, ["rev-parse", "HEAD"]).trim();
-  const resolvedSha = runGitOrThrow(cwd, ["rev-parse", "--verify", `${targetRef}^{commit}`]).trim();
+  const syncState = readUpstreamSyncState(cwd);
+  const headSha = runGitOrThrow(cwd, ["rev-parse", "HEAD"]).trim().toLowerCase();
+  const lastSyncedSha = runGitOrThrow(cwd, [
+    "rev-parse",
+    "--verify",
+    `${syncState.lastSyncedSha}^{commit}`,
+  ])
+    .trim()
+    .toLowerCase();
+  const resolvedSha = runGitOrThrow(cwd, ["rev-parse", "--verify", `${targetRef}^{commit}`])
+    .trim()
+    .toLowerCase();
 
-  if (runGit(cwd, ["merge-base", "--is-ancestor", resolvedSha, "HEAD"]).status === 0) {
+  if (
+    resolvedSha === lastSyncedSha ||
+    isAncestor(cwd, resolvedSha, lastSyncedSha) ||
+    isAncestor(cwd, resolvedSha, "HEAD")
+  ) {
     return {
       status: "up-to-date",
       targetRef,
       resolvedSha,
       headSha,
+      lastSyncedSha,
       conflictFiles: [],
       discardedWorkflowPaths: [],
     };
   }
 
-  const headHasWorkflows =
-    runGitOrThrow(cwd, ["ls-tree", "-r", "--name-only", "HEAD", "--", ".github/workflows"]).trim()
-      .length > 0;
-
-  const mergeResult = runGit(cwd, ["merge", "--no-commit", "--no-ff", resolvedSha]);
-  const hasMergeHead = runGit(cwd, ["rev-parse", "--verify", "-q", "MERGE_HEAD"]).status === 0;
-
-  if (mergeResult.status !== 0 && !hasMergeHead) {
+  const mergeTreeResult = runGit(cwd, [
+    "merge-tree",
+    "--write-tree",
+    "--name-only",
+    "-z",
+    `--merge-base=${lastSyncedSha}`,
+    "HEAD",
+    resolvedSha,
+  ]);
+  if (mergeTreeResult.status !== 0 && mergeTreeResult.status !== 1) {
     throw new Error(
-      `git merge failed without starting a merge state: ${(mergeResult.stderr || mergeResult.stdout).trim()}`,
+      `git merge-tree failed (exit ${mergeTreeResult.status}): ${(mergeTreeResult.stderr || mergeTreeResult.stdout).trim()}`,
     );
   }
 
-  const conflictedPaths = parseNullDelimitedPaths(
-    runGitOrThrow(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"]),
+  const { treeOid: mergedTreeOid, conflictedPaths } = parseMergeTreeOutput(
+    mergeTreeResult.stdout,
+    mergeTreeResult.status,
   );
   const nonWorkflowConflicts = conflictedPaths.filter((filePath) => !isWorkflowPath(filePath));
 
   if (nonWorkflowConflicts.length > 0) {
-    abortMergeQuietly(cwd);
     return {
       status: "conflict",
       targetRef,
       resolvedSha,
       headSha,
+      lastSyncedSha,
       conflictFiles: [...new Set(nonWorkflowConflicts)].toSorted(),
       discardedWorkflowPaths: [],
     };
   }
 
-  const stagedWorkflowDiff = parseNullDelimitedPaths(
-    runGitOrThrow(cwd, ["diff", "--cached", "--name-only", "-z", "--", ".github/workflows"]),
-  );
   const workflowConflicts = conflictedPaths.filter((filePath) => isWorkflowPath(filePath));
+  const mergedWorkflowDiff = parseNullDelimitedPaths(
+    runGitOrThrow(cwd, [
+      "diff-tree",
+      "-r",
+      "--name-only",
+      "-z",
+      "HEAD",
+      mergedTreeOid,
+      "--",
+      ".github/workflows",
+    ]),
+  );
   const discardedWorkflowPaths = [
-    ...new Set([...stagedWorkflowDiff, ...workflowConflicts]),
+    ...new Set([...mergedWorkflowDiff, ...workflowConflicts]),
   ].toSorted();
 
-  // Force `.github/workflows` back to pre-merge HEAD so upstream additions, edits,
-  // deletions, and modify/delete conflicts never enter the merge commit.
-  runGitOrThrow(cwd, ["rm", "-rf", "--ignore-unmatch", "--", ".github/workflows"]);
-  NodeFS.rmSync(NodePath.join(cwd, ".github", "workflows"), { recursive: true, force: true });
-  if (headHasWorkflows) {
-    runGitOrThrow(cwd, ["checkout", "HEAD", "--", ".github/workflows"]);
+  const nextTag = label && label.trim().length > 0 ? label.trim() : "";
+  const syncedAtDate = now !== undefined ? new Date(now) : new Date();
+  if (Number.isNaN(syncedAtDate.getTime())) {
+    throw new Error(`Invalid syncedAt timestamp: ${String(now)}`);
   }
+  const nextSyncStateContent = `${JSON.stringify(
+    {
+      upstreamRepo: syncState.upstreamRepo,
+      lastSyncedSha: resolvedSha,
+      lastSyncedTag: nextTag,
+      syncedAt: syncedAtDate.toISOString().replace(/\.\d{3}Z$/, "Z"),
+    },
+    null,
+    2,
+  )}\n`;
 
-  const remainingConflicts = parseNullDelimitedPaths(
-    runGitOrThrow(cwd, ["diff", "--name-only", "--diff-filter=U", "-z"]),
-  );
-  if (remainingConflicts.length > 0) {
-    abortMergeQuietly(cwd);
-    return {
-      status: "conflict",
-      targetRef,
-      resolvedSha,
-      headSha,
-      conflictFiles: [...new Set(remainingConflicts)].toSorted(),
-      discardedWorkflowPaths: [],
+  const tempIndexDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "qingzhou-sync-index-"));
+  let finalTreeOid = "";
+  try {
+    const tempIndexEnv = {
+      ...process.env,
+      GIT_INDEX_FILE: NodePath.join(tempIndexDir, "index"),
     };
+
+    runGitOrThrow(cwd, ["read-tree", mergedTreeOid], { env: tempIndexEnv });
+    runGitOrThrow(cwd, ["rm", "-r", "--cached", "--ignore-unmatch", "--", ".github/workflows"], {
+      env: tempIndexEnv,
+    });
+
+    const headWorkflowsTreeResult = runGit(cwd, [
+      "rev-parse",
+      "--verify",
+      "-q",
+      "HEAD:.github/workflows",
+    ]);
+    if (headWorkflowsTreeResult.status === 0) {
+      const headWorkflowsTree = headWorkflowsTreeResult.stdout.trim();
+      runGitOrThrow(cwd, ["read-tree", "--prefix=.github/workflows/", headWorkflowsTree], {
+        env: tempIndexEnv,
+      });
+    }
+
+    const syncStateBlobOid = runGitOrThrow(cwd, ["hash-object", "-w", "--stdin"], {
+      input: nextSyncStateContent,
+    }).trim();
+    runGitOrThrow(
+      cwd,
+      [
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        `100644,${syncStateBlobOid},${UPSTREAM_SYNC_STATE_REL_PATH}`,
+      ],
+      { env: tempIndexEnv },
+    );
+
+    finalTreeOid = runGitOrThrow(cwd, ["write-tree"], { env: tempIndexEnv }).trim();
+  } finally {
+    NodeFS.rmSync(tempIndexDir, { recursive: true, force: true });
   }
 
-  const remainingWorkflowCachedDiff = runGitOrThrow(cwd, [
-    "diff",
-    "--cached",
+  const remainingWorkflowTreeDiff = runGitOrThrow(cwd, [
+    "diff-tree",
+    "-r",
     "--name-only",
+    "HEAD",
+    finalTreeOid,
     "--",
     ".github/workflows",
   ]).trim();
-  const remainingWorkflowStatus = runGitOrThrow(cwd, [
-    "status",
-    "--porcelain",
-    "--",
-    ".github/workflows",
-  ]).trim();
-
-  if (remainingWorkflowCachedDiff.length > 0 || remainingWorkflowStatus.length > 0) {
-    abortMergeQuietly(cwd);
+  if (remainingWorkflowTreeDiff.length > 0) {
     throw new Error(
-      `Safety check failed: .github/workflows still has staged or working-tree changes after restore.\ncached:\n${remainingWorkflowCachedDiff}\nstatus:\n${remainingWorkflowStatus}`,
+      `Safety check failed: final tree still differs in .github/workflows:\n${remainingWorkflowTreeDiff}`,
     );
   }
 
-  const summaryLabel = label && label.trim().length > 0 ? label.trim() : resolvedSha.slice(0, 12);
+  const summaryLabel = nextTag.length > 0 ? nextTag : resolvedSha.slice(0, 12);
   const message = commitMessage ?? `chore(qingzhou): sync upstream ${summaryLabel}`;
-  runGitOrThrow(cwd, ["commit", "--no-verify", "-m", message]);
+  const commitSha = runGitOrThrow(cwd, ["commit-tree", finalTreeOid, "-p", headSha, "-m", message])
+    .trim()
+    .toLowerCase();
 
-  const commitSha = runGitOrThrow(cwd, ["rev-parse", "HEAD"]).trim();
+  runGitOrThrow(cwd, ["reset", "--hard", commitSha]);
+
+  const parentTokens = runGitOrThrow(cwd, ["rev-list", "--parents", "-n", "1", "HEAD"])
+    .trim()
+    .split(/\s+/);
+  if (parentTokens.length !== 2 || parentTokens[0] !== commitSha || parentTokens[1] !== headSha) {
+    throw new Error(
+      `Safety check failed: expected single-parent sync commit (${commitSha} -> ${headSha}), got ${parentTokens.join(" ")}`,
+    );
+  }
+
+  const commitWorkflowDiff = runGitOrThrow(cwd, [
+    "diff",
+    "--name-only",
+    "HEAD~1",
+    "HEAD",
+    "--",
+    ".github/workflows",
+  ]).trim();
+  if (commitWorkflowDiff.length > 0) {
+    throw new Error(
+      `Safety check failed: sync commit modified .github/workflows:\n${commitWorkflowDiff}`,
+    );
+  }
+
   return {
     status: "merged",
     targetRef,
     resolvedSha,
     headSha,
+    lastSyncedSha: resolvedSha,
     commitSha,
     conflictFiles: [],
     discardedWorkflowPaths,

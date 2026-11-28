@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
+import { readUpstreamSyncState } from "./sync-upstream.mjs";
+
 const DEFAULT_UPSTREAM_REPO = "pingdotgg/t3code";
 
 /**
@@ -130,7 +132,7 @@ export async function fetchUpstreamReleaseState({
   fetchImpl = globalThis.fetch,
 } = {}) {
   const releases = await githubGetJson(
-    `https://api.github.com/repos/${upstreamRepo}/releases?per_page=30`,
+    `https://api.github.com/repos/${upstreamRepo}/releases?per_page=100`,
     { token, fetchImpl },
   );
   if (!Array.isArray(releases)) {
@@ -203,17 +205,50 @@ export function isCommitAncestor(commitSha, ref = "HEAD", { cwd = process.cwd() 
 }
 
 /**
+ * @param {string | null | undefined} candidateSha
+ * @param {string} lastSyncedSha
+ * @param {{ cwd?: string }} [options]
+ */
+export function isCommitSynced(candidateSha, lastSyncedSha, { cwd = process.cwd() } = {}) {
+  if (!candidateSha) {
+    return true;
+  }
+  const normalizedCandidate = candidateSha.trim().toLowerCase();
+  const normalizedSynced = lastSyncedSha.trim().toLowerCase();
+  if (normalizedCandidate === normalizedSynced) {
+    return true;
+  }
+  return isCommitAncestor(normalizedCandidate, normalizedSynced, { cwd });
+}
+
+/**
+ * @param {string} commitSha
+ * @param {string} cwd
+ */
+function hasLocalCommit(commitSha, cwd) {
+  return (
+    NodeChildProcess.spawnSync("git", ["cat-file", "-e", `${commitSha}^{commit}`], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).status === 0
+  );
+}
+
+/**
  * @param {string} upstreamRepo
- * @param {readonly string[]} shas
+ * @param {readonly (string | null | undefined)[]} shas
  * @param {string} cwd
  */
 function fetchUpstreamCommits(upstreamRepo, shas, cwd) {
-  const uniqueShas = [...new Set(shas.filter(Boolean))];
-  if (uniqueShas.length === 0) return;
+  const uniqueShas = [...new Set(shas.filter((sha) => typeof sha === "string" && sha.length > 0))];
+  const missingShas = uniqueShas.filter((sha) => !hasLocalCommit(sha, cwd));
+  if (missingShas.length === 0) return;
+
   const remoteUrl = `https://github.com/${upstreamRepo}.git`;
   const result = NodeChildProcess.spawnSync(
     "git",
-    ["fetch", "--no-tags", "--filter=blob:none", remoteUrl, ...uniqueShas],
+    ["fetch", "--no-tags", "--filter=blob:none", remoteUrl, ...missingShas],
     {
       cwd,
       encoding: "utf8",
@@ -221,10 +256,41 @@ function fetchUpstreamCommits(upstreamRepo, shas, cwd) {
     },
   );
   if (result.status !== 0) {
-    process.stderr.write(
-      `[check-upstream-release] Warning: could not prefetch upstream commits (${result.stderr.trim()})\n`,
+    throw new Error(
+      `Failed to fetch upstream commits (${missingShas.join(", ")}) from ${remoteUrl}: ${(result.stderr || result.stdout).trim()}`,
     );
   }
+}
+
+// Evaluate upstream sync decision against the repository's .qingzhou/upstream-sync.json watermark.
+export function evaluateRepoUpstreamSync({
+  cwd = process.cwd(),
+  latestStable = null,
+  latestNightly = null,
+  upstreamMainSha = null,
+  forceNightly = false,
+  now,
+}) {
+  const syncState = readUpstreamSyncState(cwd);
+  const stableSha = latestStable?.sha ?? null;
+  const nightlySha = latestNightly?.sha ?? upstreamMainSha ?? null;
+
+  const isStableMerged = isCommitSynced(stableSha, syncState.lastSyncedSha, { cwd });
+  const isNightlyMerged = isCommitSynced(nightlySha, syncState.lastSyncedSha, { cwd });
+  const isStableContainedInNightly = Boolean(
+    stableSha && !isStableMerged && nightlySha && isCommitSynced(stableSha, nightlySha, { cwd }),
+  );
+
+  return decideUpstreamSync({
+    latestStable,
+    latestNightly,
+    upstreamMainSha,
+    isStableMerged,
+    isNightlyMerged,
+    isStableContainedInNightly,
+    forceNightly,
+    now,
+  });
 }
 
 /**
@@ -239,7 +305,7 @@ function appendGithubOutput(outputPath, entries) {
 async function runCli() {
   const { values } = NodeUtil.parseArgs({
     options: {
-      repo: { type: "string", default: DEFAULT_UPSTREAM_REPO },
+      repo: { type: "string" },
       cwd: { type: "string", default: process.cwd() },
       now: { type: "string" },
       "force-nightly": { type: "boolean", default: false },
@@ -248,15 +314,17 @@ async function runCli() {
     },
   });
 
+  const syncState = readUpstreamSyncState(values.cwd);
+  const upstreamRepo = values.repo ?? syncState.upstreamRepo ?? DEFAULT_UPSTREAM_REPO;
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || undefined;
   const releaseState = await fetchUpstreamReleaseState({
-    upstreamRepo: values.repo,
+    upstreamRepo,
     token,
   });
 
   let upstreamMainSha = null;
   if (!releaseState.latestNightly) {
-    upstreamMainSha = await resolveUpstreamCommitSha(values.repo, "main", {
+    upstreamMainSha = await resolveUpstreamCommitSha(upstreamRepo, "main", {
       token,
       fetchImpl: globalThis.fetch,
     });
@@ -265,26 +333,19 @@ async function runCli() {
   const stableSha = releaseState.latestStable?.sha ?? null;
   const nightlySha = releaseState.latestNightly?.sha ?? upstreamMainSha;
 
-  const isStableMerged = stableSha
-    ? isCommitAncestor(stableSha, "HEAD", { cwd: values.cwd })
-    : true;
-  const isNightlyMerged = nightlySha
-    ? isCommitAncestor(nightlySha, "HEAD", { cwd: values.cwd })
-    : true;
-
-  let isStableContainedInNightly = false;
-  if (stableSha && !isStableMerged && nightlySha && values["fetch-upstream"]) {
-    fetchUpstreamCommits(values.repo, [stableSha, nightlySha], values.cwd);
-    isStableContainedInNightly = isCommitAncestor(stableSha, nightlySha, { cwd: values.cwd });
+  if (values["fetch-upstream"]) {
+    fetchUpstreamCommits(
+      upstreamRepo,
+      [syncState.lastSyncedSha, stableSha, nightlySha],
+      values.cwd,
+    );
   }
 
-  const decision = decideUpstreamSync({
+  const decision = evaluateRepoUpstreamSync({
+    cwd: values.cwd,
     latestStable: releaseState.latestStable,
     latestNightly: releaseState.latestNightly,
     upstreamMainSha,
-    isStableMerged,
-    isNightlyMerged,
-    isStableContainedInNightly,
     forceNightly: values["force-nightly"],
     now: values.now ?? new Date().toISOString(),
   });
