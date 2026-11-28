@@ -8,6 +8,7 @@ import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 
 const WORKFLOWS_PREFIX = ".github/workflows/";
+const TRANSLATION_CATALOG_PATTERN = /^apps\/web\/src\/i18n\/translations\/[^/]+\.json$/;
 export const UPSTREAM_SYNC_STATE_REL_PATH = ".qingzhou/upstream-sync.json";
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/i;
 
@@ -46,6 +47,74 @@ function runGitOrThrow(cwd, args, options = {}) {
  */
 function isWorkflowPath(pathValue) {
   return pathValue === ".github/workflows" || pathValue.startsWith(WORKFLOWS_PREFIX);
+}
+
+/**
+ * @param {string} pathValue
+ */
+function isTranslationCatalogPath(pathValue) {
+  return TRANSLATION_CATALOG_PATTERN.test(pathValue);
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} ref
+ * @param {string} filePath
+ */
+function readJsonObjectAtRef(cwd, ref, filePath) {
+  const result = runGit(cwd, ["show", `${ref}:${filePath}`]);
+  if (result.status !== 0) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(result.stdout);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    return /** @type {Record<string, unknown>} */ (parsed);
+  } catch {
+    return null;
+  }
+}
+
+// Key-level 3-way merge for flat i18n JSON catalogs.
+function tryThreeWayMergeTranslationJson(cwd, baseSha, oursRef, theirsSha, filePath) {
+  const baseObj = readJsonObjectAtRef(cwd, baseSha, filePath);
+  const oursObj = readJsonObjectAtRef(cwd, oursRef, filePath);
+  const theirsObj = readJsonObjectAtRef(cwd, theirsSha, filePath);
+  if (!baseObj || !oursObj || !theirsObj) {
+    return null;
+  }
+
+  const orderedKeys = [...new Set([...Object.keys(theirsObj), ...Object.keys(oursObj)])];
+  /** @type {Record<string, unknown>} */
+  const merged = {};
+
+  for (const key of orderedKeys) {
+    const hasBase = Object.hasOwn(baseObj, key);
+    const hasOurs = Object.hasOwn(oursObj, key);
+    const hasTheirs = Object.hasOwn(theirsObj, key);
+    const baseVal = hasBase ? JSON.stringify(baseObj[key]) : undefined;
+    const oursVal = hasOurs ? JSON.stringify(oursObj[key]) : undefined;
+    const theirsVal = hasTheirs ? JSON.stringify(theirsObj[key]) : undefined;
+
+    if (oursVal === theirsVal) {
+      if (hasOurs) merged[key] = oursObj[key];
+      continue;
+    }
+    if (oursVal === baseVal) {
+      if (hasTheirs) merged[key] = theirsObj[key];
+      continue;
+    }
+    if (theirsVal === baseVal) {
+      if (hasOurs) merged[key] = oursObj[key];
+      continue;
+    }
+    // Both sides modified (or one modified and one deleted) the exact same key.
+    return null;
+  }
+
+  return `${JSON.stringify(merged, null, 2)}\n`;
 }
 
 /**
@@ -197,15 +266,36 @@ export function syncUpstream({ cwd = process.cwd(), targetRef, label, commitMess
     mergeTreeResult.status,
   );
   const nonWorkflowConflicts = conflictedPaths.filter((filePath) => !isWorkflowPath(filePath));
+  /** @type {Map<string, string>} */
+  const autoMergedFiles = new Map();
+  /** @type {string[]} */
+  const unresolvedConflicts = [];
 
-  if (nonWorkflowConflicts.length > 0) {
+  for (const filePath of new Set(nonWorkflowConflicts)) {
+    if (isTranslationCatalogPath(filePath)) {
+      const mergedJson = tryThreeWayMergeTranslationJson(
+        cwd,
+        lastSyncedSha,
+        "HEAD",
+        resolvedSha,
+        filePath,
+      );
+      if (mergedJson !== null) {
+        autoMergedFiles.set(filePath, mergedJson);
+        continue;
+      }
+    }
+    unresolvedConflicts.push(filePath);
+  }
+
+  if (unresolvedConflicts.length > 0) {
     return {
       status: "conflict",
       targetRef,
       resolvedSha,
       headSha,
       lastSyncedSha,
-      conflictFiles: [...new Set(nonWorkflowConflicts)].toSorted(),
+      conflictFiles: unresolvedConflicts.toSorted(),
       discardedWorkflowPaths: [],
     };
   }
@@ -267,6 +357,17 @@ export function syncUpstream({ cwd = process.cwd(), targetRef, label, commitMess
       runGitOrThrow(cwd, ["read-tree", "--prefix=.github/workflows/", headWorkflowsTree], {
         env: tempIndexEnv,
       });
+    }
+
+    for (const [filePath, content] of autoMergedFiles.entries()) {
+      const blobOid = runGitOrThrow(cwd, ["hash-object", "-w", "--stdin"], {
+        input: content,
+      }).trim();
+      runGitOrThrow(
+        cwd,
+        ["update-index", "--add", "--cacheinfo", `100644,${blobOid},${filePath}`],
+        { env: tempIndexEnv },
+      );
     }
 
     const syncStateBlobOid = runGitOrThrow(cwd, ["hash-object", "-w", "--stdin"], {

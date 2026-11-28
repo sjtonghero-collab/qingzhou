@@ -349,6 +349,82 @@ describe("syncUpstream", () => {
     });
     expect(git(repoDir, ["rev-parse", "HEAD"])).toBe(headBefore);
   });
+
+  it("auto-merges adjacent key additions in apps/web/src/i18n/translations/*.json without conflict", () => {
+    const { repoDir } = initBaseFixtureRepo();
+    const zhPath = "apps/web/src/i18n/translations/zh.json";
+
+    // Seed base catalog on both upstream-main and main via a clean baseline.
+    git(repoDir, ["checkout", "upstream-main"]);
+    writeText(repoDir, zhPath, `${JSON.stringify({ k1: "一", k2: "二" }, null, 2)}\n`);
+    git(repoDir, ["add", zhPath]);
+    git(repoDir, ["commit", "-m", "feat: seed zh catalog"]);
+    const seededBase = git(repoDir, ["rev-parse", "HEAD"]);
+
+    git(repoDir, ["checkout", "main"]);
+    expect(syncUpstream({ cwd: repoDir, targetRef: seededBase }).status).toBe("merged");
+
+    // Qingzhou appends its own keys at the end of zh.json.
+    writeText(
+      repoDir,
+      zhPath,
+      `${JSON.stringify({ k1: "一", k2: "二", qz1: "青舟待办" }, null, 2)}\n`,
+    );
+    git(repoDir, ["add", zhPath]);
+    git(repoDir, ["commit", "-m", "feat(qingzhou): add todo translation"]);
+
+    // Upstream appends different keys at the same end of zh.json (guaranteed textual conflict).
+    git(repoDir, ["checkout", "upstream-main"]);
+    writeText(
+      repoDir,
+      zhPath,
+      `${JSON.stringify({ k1: "一", k2: "二改", up1: "上游新词" }, null, 2)}\n`,
+    );
+    git(repoDir, ["add", zhPath]);
+    git(repoDir, ["commit", "-m", "feat: upstream translation update"]);
+    const upstreamSha = git(repoDir, ["rev-parse", "HEAD"]);
+
+    git(repoDir, ["checkout", "main"]);
+    const merged = syncUpstream({ cwd: repoDir, targetRef: upstreamSha });
+    expect(merged.status).toBe("merged");
+    expect(JSON.parse(NodeFS.readFileSync(NodePath.join(repoDir, zhPath), "utf8"))).toEqual({
+      k1: "一",
+      k2: "二改",
+      up1: "上游新词",
+      qz1: "青舟待办",
+    });
+  });
+
+  it("still reports conflict when both sides change the same i18n key differently", () => {
+    const { repoDir } = initBaseFixtureRepo();
+    const zhPath = "apps/web/src/i18n/translations/zh.json";
+
+    git(repoDir, ["checkout", "upstream-main"]);
+    writeText(repoDir, zhPath, `${JSON.stringify({ k1: "一" }, null, 2)}\n`);
+    git(repoDir, ["add", zhPath]);
+    git(repoDir, ["commit", "-m", "feat: seed zh catalog"]);
+    const seededBase = git(repoDir, ["rev-parse", "HEAD"]);
+
+    git(repoDir, ["checkout", "main"]);
+    expect(syncUpstream({ cwd: repoDir, targetRef: seededBase }).status).toBe("merged");
+
+    writeText(repoDir, zhPath, `${JSON.stringify({ k1: "青舟改" }, null, 2)}\n`);
+    git(repoDir, ["add", zhPath]);
+    git(repoDir, ["commit", "-m", "feat(qingzhou): edit k1"]);
+
+    git(repoDir, ["checkout", "upstream-main"]);
+    writeText(repoDir, zhPath, `${JSON.stringify({ k1: "上游改" }, null, 2)}\n`);
+    git(repoDir, ["add", zhPath]);
+    git(repoDir, ["commit", "-m", "feat: upstream edit k1"]);
+    const upstreamSha = git(repoDir, ["rev-parse", "HEAD"]);
+
+    git(repoDir, ["checkout", "main"]);
+    const result = syncUpstream({ cwd: repoDir, targetRef: upstreamSha });
+    expect(result).toMatchObject({
+      status: "conflict",
+      conflictFiles: [zhPath],
+    });
+  });
 });
 
 describe("Qingzhou workflow compliance", () => {
