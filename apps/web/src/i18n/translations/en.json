@@ -3237,10 +3237,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3252,10 +3249,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -13086,5 +13080,25 @@
   "5748d15ae6df12db": "Cache {count}",
   "b224f05c431a6a64": "Out {count}",
   "2f5f313ce4b5b068": "Model not reported",
-  "80017e742000dc8a": "The provider reported partial usage."
+  "80017e742000dc8a": "The provider reported partial usage.",
+  "b20816fcd0ed2055": "Artifacts are only available from a thread.",
+  "817047065121ef0c": "Artifacts",
+  "1e083283e8b17154": "File removed",
+  "59f071c5bd3010b8": "Reveal in folder",
+  "045741aa62df51f8": "All",
+  "d393101bf45a28a7": "Generated",
+  "c33236dc9ae08712": "Changed files",
+  "1ac9e43d3982234c": "Links",
+  "f733f82170bda106": "Summaries",
+  "487767c7ce218186": "Filter artifacts",
+  "78a1cb36410862b0": "Generated files",
+  "61ffdd25a446fa43": "External links",
+  "7be131a09ef520e0": "Turn summaries",
+  "2daf053e9e3068c5": "Jump to message",
+  "e412f7458bee7160": "Copy summary",
+  "e65d3a43f982e2c8": "File removed",
+  "34747f291bdc0d6f": "Artifacts",
+  "b79392f41d3bfaba": "No artifacts in this conversation yet",
+  "5b9e73e534f0bb40": "No artifacts in this category",
+  "087fc490e4915410": "Modified files, generated images, documents, external links, and turn summaries will appear here automatically."
 }

@@ -3237,10 +3237,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3252,10 +3249,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -13085,5 +13079,25 @@
   "5748d15ae6df12db": "Cache {count}",
   "b224f05c431a6a64": "Out {count}",
   "2f5f313ce4b5b068": "Model not reported",
-  "80017e742000dc8a": "The provider reported partial usage."
+  "80017e742000dc8a": "The provider reported partial usage.",
+  "b20816fcd0ed2055": "Artefakter är endast tillgängliga i en tråd.",
+  "817047065121ef0c": "Artefakter",
+  "1e083283e8b17154": "Fil borttagen",
+  "59f071c5bd3010b8": "Visa i mapp",
+  "045741aa62df51f8": "Alla",
+  "d393101bf45a28a7": "Genererade",
+  "c33236dc9ae08712": "Ändrade filer",
+  "1ac9e43d3982234c": "Länkar",
+  "f733f82170bda106": "Sammanfattningar",
+  "487767c7ce218186": "Filtrera artefakter",
+  "78a1cb36410862b0": "Genererade filer",
+  "61ffdd25a446fa43": "Externa länkar",
+  "7be131a09ef520e0": "Tur-sammanfattningar",
+  "2daf053e9e3068c5": "Hoppa till meddelande",
+  "e412f7458bee7160": "Kopiera sammanfattning",
+  "e65d3a43f982e2c8": "Fil borttagen",
+  "34747f291bdc0d6f": "Artefakter",
+  "b79392f41d3bfaba": "Inga artefakter i den här konversationen ännu",
+  "5b9e73e534f0bb40": "Inga artefakter i den här kategorin",
+  "087fc490e4915410": "Ändrade filer, genererade bilder, dokument, externa länkar och sammanfattningar visas här automatiskt."
 }

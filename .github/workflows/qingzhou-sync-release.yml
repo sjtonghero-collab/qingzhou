@@ -236,6 +236,8 @@ jobs:
             apps/server/src/qingzhou/PersonalTodosStore.test.ts \
             apps/server/src/qingzhou/PersonalTodosRoute.test.ts \
             apps/web/src/components/personal-todos/PersonalTodoList.browser.test.tsx \
+            apps/web/src/components/artifacts/extractThreadArtifacts.test.ts \
+            apps/web/src/components/artifacts/ArtifactWallPanel.browser.test.tsx \
             apps/web/src/components/chat/RecentTurnUsage.test.ts \
             apps/web/src/components/chat/RecentTurnUsage.browser.test.tsx \
             apps/web/src/components/chat/ThreadDetailsUsage.logic.test.ts \

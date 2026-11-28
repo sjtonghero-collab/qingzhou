@@ -1419,4 +1419,28 @@ describe("rightPanelStore", () => {
     expect(surfaceIds()).toEqual(["terminal:term-1", "diff", "browser:tab-a", "browser:tab-b"]);
     expect(store.getUserActionRevision(refA)).toBe(revision);
   });
+
+  it("opens, toggles, and persists the artifacts surface cleanly", () => {
+    const store = useRightPanelStore.getState();
+    store.open(refA, "artifacts");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe(
+      "artifacts",
+    );
+    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      id: "artifacts",
+      kind: "artifacts",
+    });
+
+    const migrated = migratePersistedRightPanelState({
+      byThreadKey: useRightPanelStore.getState().byThreadKey,
+      threadPanelVisibilityByThreadKey: {},
+    });
+    expect(selectActiveRightPanelSurface(migrated.byThreadKey, refA)).toEqual({
+      id: "artifacts",
+      kind: "artifacts",
+    });
+
+    store.toggle(refA, "artifacts");
+    expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBeNull();
+  });
 });

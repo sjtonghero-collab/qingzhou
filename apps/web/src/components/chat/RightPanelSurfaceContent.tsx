@@ -37,6 +37,7 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const ArtifactWallPanel = lazy(() => import("../artifacts/ArtifactWallPanel"));
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -112,6 +113,19 @@ export function RightPanelSurfaceContent(props: {
           threadRef={threadRef}
           surface={surface}
         />
+      );
+    case "artifacts":
+      return (
+        <Suspense fallback={null}>
+          <ArtifactWallPanel
+            key={scopedThreadKey(threadRef)}
+            threadRef={threadRef}
+            environmentId={props.environmentId}
+            workspaceRoot={props.files.workspaceRoot}
+            availableEditors={props.files.availableEditors}
+            onOpenFile={props.files.onOpenFile}
+          />
+        </Suspense>
       );
     case "diff":
       return (

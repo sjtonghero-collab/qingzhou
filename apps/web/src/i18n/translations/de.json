@@ -3238,10 +3238,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "auf dem Computer, der diese Seite geöffnet hat"
-      ]
+      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3253,10 +3250,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· wer es ausführt, erhält diesen Zugriff"
-      ]
+      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -13078,5 +13072,25 @@
   "5748d15ae6df12db": "Cache {count}",
   "b224f05c431a6a64": "Out {count}",
   "2f5f313ce4b5b068": "Model not reported",
-  "80017e742000dc8a": "The provider reported partial usage."
+  "80017e742000dc8a": "The provider reported partial usage.",
+  "b20816fcd0ed2055": "Artefakte sind nur in einem Thread verfügbar.",
+  "817047065121ef0c": "Artefakte",
+  "1e083283e8b17154": "Datei entfernt",
+  "59f071c5bd3010b8": "Im Ordner anzeigen",
+  "045741aa62df51f8": "Alle",
+  "d393101bf45a28a7": "Erzeugt",
+  "c33236dc9ae08712": "Geänderte Dateien",
+  "1ac9e43d3982234c": "Links",
+  "f733f82170bda106": "Zusammenfassungen",
+  "487767c7ce218186": "Artefakte filtern",
+  "78a1cb36410862b0": "Erzeugte Dateien",
+  "61ffdd25a446fa43": "Externe Links",
+  "7be131a09ef520e0": "Rundenzusammenfassungen",
+  "2daf053e9e3068c5": "Zur Nachricht springen",
+  "e412f7458bee7160": "Zusammenfassung kopieren",
+  "e65d3a43f982e2c8": "Datei entfernt",
+  "34747f291bdc0d6f": "Artefakte",
+  "b79392f41d3bfaba": "Noch keine Artefakte in dieser Unterhaltung",
+  "5b9e73e534f0bb40": "Keine Artefakte in dieser Kategorie",
+  "087fc490e4915410": "Geänderte Dateien, erzeugte Bilder, Dokumente, externe Links und Zusammenfassungen erscheinen hier automatisch."
 }

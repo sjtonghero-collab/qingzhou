@@ -3237,10 +3237,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "en el ordenador que abrió esta página"
-      ]
+      "c": [" ", "en el ordenador que abrió esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3252,10 +3249,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quien lo ejecute obtiene este acceso"
-      ]
+      "c": [" ", "· quien lo ejecute obtiene este acceso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -13073,5 +13067,25 @@
   "5748d15ae6df12db": "Cache {count}",
   "b224f05c431a6a64": "Out {count}",
   "2f5f313ce4b5b068": "Model not reported",
-  "80017e742000dc8a": "The provider reported partial usage."
+  "80017e742000dc8a": "The provider reported partial usage.",
+  "b20816fcd0ed2055": "Los artefactos solo están disponibles desde un hilo.",
+  "817047065121ef0c": "Artefactos",
+  "1e083283e8b17154": "Archivo eliminado",
+  "59f071c5bd3010b8": "Mostrar en la carpeta",
+  "045741aa62df51f8": "Todo",
+  "d393101bf45a28a7": "Generados",
+  "c33236dc9ae08712": "Archivos modificados",
+  "1ac9e43d3982234c": "Enlaces",
+  "f733f82170bda106": "Resúmenes",
+  "487767c7ce218186": "Filtrar artefactos",
+  "78a1cb36410862b0": "Archivos generados",
+  "61ffdd25a446fa43": "Enlaces externos",
+  "7be131a09ef520e0": "Resúmenes de turno",
+  "2daf053e9e3068c5": "Ir al mensaje",
+  "e412f7458bee7160": "Copiar resumen",
+  "e65d3a43f982e2c8": "Archivo eliminado",
+  "34747f291bdc0d6f": "Artefactos",
+  "b79392f41d3bfaba": "Aún no hay artefactos en esta conversación",
+  "5b9e73e534f0bb40": "No hay artefactos en esta categoría",
+  "087fc490e4915410": "Los archivos modificados, imágenes generadas, documentos, enlaces externos y resúmenes aparecerán aquí automáticamente."
 }
