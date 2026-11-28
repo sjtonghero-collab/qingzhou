@@ -286,6 +286,13 @@ describe("ThreadDetailsArtifactsView", () => {
       />,
     );
 
+    // Defaults to the latest turn (run-2) when multiple turns have artifacts.
+    const scopeGroup = screen.getByRole("group", { name: "Artifact turn scope" });
+    await expect.element(screen.getByText("deleted-report.html")).toBeVisible();
+    await expect.element(screen.getByText("v17.png")).not.toBeInTheDocument();
+
+    // Switching to All reveals artifacts from earlier turns as well.
+    await scopeGroup.getByRole("button", { name: /^All/ }).click();
     await expect.element(screen.getByText("v17.png")).toBeVisible();
     await expect.element(screen.getByText("App.tsx")).toBeVisible();
     await expect.element(screen.getByText("Qingzhou v2 Release")).toBeVisible();

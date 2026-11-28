@@ -13128,9 +13128,6 @@
   "0d544be807d55bc2": "Kontrollerad {time}",
   "1e15f53ae5551a38": "Kontrollerar kvot för {account}…",
   "ea2b174da6dda56f": "Uppdatera kvot för {account}",
-  "9e55dfa105af4646": "5h kvar",
-  "e9f3a9337aab62c6": "Vecka",
-  "eac0106e9bcef219": "Kontrollerar kvot…",
   "dde65999323274e3": "Logga in på detta konto först",
   "205cf7623a36dea4": "Sessionen har löpt ut; logga in igen",
   "69a319d61b657211": "Officiell agy CLI hittades inte",
@@ -13139,6 +13136,48 @@
   "62b631dcfa6722f2": "Klicka på uppdatera för att se kvot",
   "0aacb150f99bdd98": [
     "Klara (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "4d58bb46813392ed": "Artefaktomfång",
+  "5f9e5233cd2e0552": [
+    "Denna runda ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "b989b376adde129c": [
+    "Alla ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "26e2b75c1c434144": "5h",
+  "946a10fdfc0993c4": "Ve.",
+  "ace3070cbeb32e31": "Visa färre",
+  "6a01d2d6c9a01978": "Tester misslyckades ({count})",
+  "d6805a1859820c71": "Tester godkända",
+  "f39f2913160da72a": "Inga tester körda",
+  "83919488c0173782": "Kontroller misslyckades",
+  "ed6de08d060de82d": "Kontroller godkända",
+  "e03915c39965be8b": "Bygget misslyckades",
+  "325989533f85bc7f": "Bygget lyckades",
+  "8c8708ab0e36aa7e": "{count} filer ändrade",
+  "326bcd92ce1507b6": "{count} bilder",
+  "1ff1c421e319853b": "{count} paket",
+  "4a8d8f4a4ad794a8": "Rundans artefakter",
+  "9e8a30593cf1dc7d": "Väntar på dig",
+  "a553be36e93303cd": "Klar",
+  "1c1c31f4cfd74941": [
+    "Behöver dig (",
     {
       "i": 1,
       "k": "_gt_value_1",

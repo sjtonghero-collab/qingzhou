@@ -85,22 +85,47 @@ function installAntigravityQuotaApiMock(
   };
 }
 
-it("displays both Antigravity accounts and refreshes each account independently on demand", async () => {
+it("displays both Antigravity accounts alongside official providers in a compact single-row table and refreshes each Antigravity account independently", async () => {
   using api = installAntigravityQuotaApiMock();
   const big = makeAntigravityProvider("antigravity", "Antigravity大号");
   const small = makeAntigravityProvider("antigravity_2", "Antigravity小号");
+  const codex: ServerProvider = {
+    instanceId: ProviderInstanceId.make("codex"),
+    driver: ProviderDriverKind.make("codex"),
+    displayName: "Codex",
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-11-28T05:00:00.000Z",
+    models: [],
+    slashCommands: [],
+    skills: [],
+    usageLimits: {
+      checkedAt: "2026-11-28T05:00:00.000Z",
+      windows: [
+        { id: "5h", kind: "session", label: "5h", usedPercent: 28 },
+        { id: "wk", kind: "weekly", label: "Weekly", usedPercent: 11 },
+      ],
+    },
+  };
 
   await using screen = await render(
     <ThreadDetailsUsage
       providerInstanceId={big.instanceId}
       model={null}
-      providers={[big, small]}
+      providers={[big, small, codex]}
       sources={[]}
     />,
+    { router: "/" },
   );
 
   await expect.element(screen.getByText("Antigravity大号")).toBeVisible();
   await expect.element(screen.getByText("Antigravity小号")).toBeVisible();
+  await expect.element(screen.getByText("Codex")).toBeVisible();
+  await expect.element(screen.getByText("72%")).toBeVisible();
+  await expect.element(screen.getByText("89%")).toBeVisible();
   expect(api.refreshedIds).toEqual([]);
 
   await screen.getByRole("button", { name: "Refresh Antigravity大号 quota" }).click();

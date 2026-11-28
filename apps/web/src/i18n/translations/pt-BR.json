@@ -13121,9 +13121,6 @@
   "0d544be807d55bc2": "Verificado às {time}",
   "1e15f53ae5551a38": "Verificando cota de {account}…",
   "ea2b174da6dda56f": "Atualizar cota de {account}",
-  "9e55dfa105af4646": "5h rest.",
-  "e9f3a9337aab62c6": "Semanal",
-  "eac0106e9bcef219": "Verificando cota…",
   "dde65999323274e3": "Entre nesta conta primeiro",
   "205cf7623a36dea4": "Sessão expirada; entre novamente",
   "69a319d61b657211": "CLI oficial agy não encontrada",
@@ -13132,6 +13129,48 @@
   "62b631dcfa6722f2": "Clique em atualizar para ver a cota",
   "0aacb150f99bdd98": [
     "Concluídas (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "4d58bb46813392ed": "Escopo de artefatos",
+  "5f9e5233cd2e0552": [
+    "Turno ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "b989b376adde129c": [
+    "Todos ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "26e2b75c1c434144": "5h",
+  "946a10fdfc0993c4": "Sem.",
+  "ace3070cbeb32e31": "Mostrar menos",
+  "6a01d2d6c9a01978": "Testes falharam ({count})",
+  "d6805a1859820c71": "Testes aprovados",
+  "f39f2913160da72a": "Sem testes executados",
+  "83919488c0173782": "Verificações falharam",
+  "ed6de08d060de82d": "Verificações aprovadas",
+  "e03915c39965be8b": "Build falhou",
+  "325989533f85bc7f": "Build concluído",
+  "8c8708ab0e36aa7e": "{count} arquivos alterados",
+  "326bcd92ce1507b6": "{count} imagens",
+  "1ff1c421e319853b": "{count} pacotes",
+  "4a8d8f4a4ad794a8": "Artefatos do turno",
+  "9e8a30593cf1dc7d": "Aguardando você",
+  "a553be36e93303cd": "Pronto",
+  "1c1c31f4cfd74941": [
+    "Precisa de você (",
     {
       "i": 1,
       "k": "_gt_value_1",

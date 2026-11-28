@@ -13121,9 +13121,6 @@
   "0d544be807d55bc2": "Geprüft um {time}",
   "1e15f53ae5551a38": "Kontingent für {account} wird geprüft…",
   "ea2b174da6dda56f": "Kontingent für {account} aktualisieren",
-  "9e55dfa105af4646": "5h übrig",
-  "e9f3a9337aab62c6": "Woche",
-  "eac0106e9bcef219": "Kontingent wird geprüft…",
   "dde65999323274e3": "Bitte zuerst bei diesem Konto anmelden",
   "205cf7623a36dea4": "Sitzung abgelaufen; erneut anmelden",
   "69a319d61b657211": "Offizielle agy-CLI nicht gefunden",
@@ -13132,6 +13129,48 @@
   "62b631dcfa6722f2": "Zum Prüfen auf Aktualisieren klicken",
   "0aacb150f99bdd98": [
     "Erledigt (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "4d58bb46813392ed": "Artefakt-Bereich",
+  "5f9e5233cd2e0552": [
+    "Runde ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "b989b376adde129c": [
+    "Alle ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "26e2b75c1c434144": "5h",
+  "946a10fdfc0993c4": "Wo.",
+  "ace3070cbeb32e31": "Weniger anzeigen",
+  "6a01d2d6c9a01978": "Tests fehlgeschlagen ({count})",
+  "d6805a1859820c71": "Tests bestanden",
+  "f39f2913160da72a": "Keine Tests ausgeführt",
+  "83919488c0173782": "Prüfungen fehlgeschlagen",
+  "ed6de08d060de82d": "Prüfungen bestanden",
+  "e03915c39965be8b": "Build fehlgeschlagen",
+  "325989533f85bc7f": "Build erfolgreich",
+  "8c8708ab0e36aa7e": "{count} Dateien geändert",
+  "326bcd92ce1507b6": "{count} Bilder",
+  "1ff1c421e319853b": "{count} Pakete",
+  "4a8d8f4a4ad794a8": "Runden-Artefakte",
+  "9e8a30593cf1dc7d": "Wartet auf dich",
+  "a553be36e93303cd": "Bereit",
+  "1c1c31f4cfd74941": [
+    "Wartet auf dich (",
     {
       "i": 1,
       "k": "_gt_value_1",

@@ -13121,9 +13121,6 @@
   "0d544be807d55bc2": "Vérifié à {time}",
   "1e15f53ae5551a38": "Vérification du quota de {account}…",
   "ea2b174da6dda56f": "Actualiser le quota de {account}",
-  "9e55dfa105af4646": "5h rest.",
-  "e9f3a9337aab62c6": "Hebdo",
-  "eac0106e9bcef219": "Vérification du quota…",
   "dde65999323274e3": "Connectez-vous d’abord à ce compte",
   "205cf7623a36dea4": "Session expirée ; reconnectez-vous",
   "69a319d61b657211": "CLI officielle agy introuvable",
@@ -13132,6 +13129,48 @@
   "62b631dcfa6722f2": "Cliquer sur actualiser pour vérifier",
   "0aacb150f99bdd98": [
     "Terminées (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "4d58bb46813392ed": "Portée des artefacts",
+  "5f9e5233cd2e0552": [
+    "Ce tour ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "b989b376adde129c": [
+    "Tout ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "26e2b75c1c434144": "5h",
+  "946a10fdfc0993c4": "Sem.",
+  "ace3070cbeb32e31": "Afficher moins",
+  "6a01d2d6c9a01978": "Tests échoués ({count})",
+  "d6805a1859820c71": "Tests réussis",
+  "f39f2913160da72a": "Aucun test exécuté",
+  "83919488c0173782": "Contrôles échoués",
+  "ed6de08d060de82d": "Contrôles réussis",
+  "e03915c39965be8b": "Build échoué",
+  "325989533f85bc7f": "Build réussi",
+  "8c8708ab0e36aa7e": "{count} fichiers modifiés",
+  "326bcd92ce1507b6": "{count} images",
+  "1ff1c421e319853b": "{count} paquets",
+  "4a8d8f4a4ad794a8": "Artefacts du tour",
+  "9e8a30593cf1dc7d": "Action requise",
+  "a553be36e93303cd": "Prêt",
+  "1c1c31f4cfd74941": [
+    "En attente (",
     {
       "i": 1,
       "k": "_gt_value_1",

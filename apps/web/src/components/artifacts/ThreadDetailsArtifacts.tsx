@@ -70,6 +70,67 @@ const INLINE_IMAGE_LIMIT_ALL = 2;
 const INLINE_IMAGE_LIMIT_ONLY = 4;
 
 type InlineArtifactFilter = "all" | "images" | "files" | "links";
+type InlineArtifactScope = "latest" | "all";
+
+function resolveArtifactRuns(
+  artifacts: ThreadArtifactsResult,
+  preferredLatestRunId?: string | null,
+): {
+  readonly latestRunId: string | null;
+  readonly hasMultipleTurns: boolean;
+} {
+  const orderedRunIds: string[] = [];
+  const seen = new Set<string>();
+  const record = (runId: string | null | undefined) => {
+    if (!runId || seen.has(runId)) return;
+    seen.add(runId);
+    orderedRunIds.push(runId);
+  };
+  for (const item of artifacts.turnSummaries) record(item.runId);
+  for (const item of artifacts.generatedFiles) record(item.runId);
+  for (const item of artifacts.changedFiles) record(item.runId);
+  for (const item of artifacts.externalLinks) record(item.runId);
+
+  let latestRunId: string | null = null;
+  if (preferredLatestRunId && seen.has(preferredLatestRunId)) {
+    latestRunId = preferredLatestRunId;
+  } else {
+    let highestTurnNumber = -1;
+    for (const summary of artifacts.turnSummaries) {
+      if (summary.runId && summary.turnNumber > highestTurnNumber) {
+        highestTurnNumber = summary.turnNumber;
+        latestRunId = summary.runId;
+      }
+    }
+    if (latestRunId === null) {
+      latestRunId = orderedRunIds[0] ?? null;
+    }
+  }
+
+  return {
+    latestRunId,
+    hasMultipleTurns: orderedRunIds.length >= 2,
+  };
+}
+
+function filterArtifactsByRun(
+  artifacts: ThreadArtifactsResult,
+  runId: string,
+): ThreadArtifactsResult {
+  const generatedFiles = artifacts.generatedFiles.filter((file) => file.runId === runId);
+  const changedFiles = artifacts.changedFiles.filter((file) => file.runId === runId);
+  const externalLinks = artifacts.externalLinks.filter((link) => link.runId === runId);
+  const turnSummaries = artifacts.turnSummaries.filter((summary) => summary.runId === runId);
+  return {
+    generatedFiles,
+    changedFiles,
+    externalLinks,
+    turnSummaries,
+    totalCount:
+      generatedFiles.length + changedFiles.length + externalLinks.length + turnSummaries.length,
+    truncated: artifacts.truncated,
+  };
+}
 
 type InlineFileArtifactEntry = {
   readonly key: string;
@@ -531,6 +592,7 @@ function InlineArtifactFileRow(props: {
 
 interface ThreadDetailsArtifactsViewProps {
   readonly artifacts: ThreadArtifactsResult;
+  readonly latestRunId?: string | null | undefined;
   readonly threadRef?: ScopedThreadRef | null | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly workspaceRoot?: string | undefined;
@@ -546,6 +608,7 @@ interface ThreadDetailsArtifactsViewProps {
 
 export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProps) {
   const gt = useGT();
+  const [scope, setScope] = useState<InlineArtifactScope>("latest");
   const [filter, setFilter] = useState<InlineArtifactFilter>("all");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -572,8 +635,18 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
     }, 1500);
   };
 
-  const { images, files, links, summaries } = collectInlineArtifacts(props.artifacts);
   const totalCount = props.artifacts.totalCount;
+  const { latestRunId, hasMultipleTurns } = resolveArtifactRuns(props.artifacts, props.latestRunId);
+  const latestTurnArtifacts =
+    hasMultipleTurns && latestRunId !== null
+      ? filterArtifactsByRun(props.artifacts, latestRunId)
+      : props.artifacts;
+  const activeScope: InlineArtifactScope =
+    hasMultipleTurns && latestTurnArtifacts.totalCount > 0 ? scope : "all";
+  const scopedArtifacts = activeScope === "latest" ? latestTurnArtifacts : props.artifacts;
+
+  const { images, files, links, summaries } = collectInlineArtifacts(scopedArtifacts);
+  const scopedCount = scopedArtifacts.totalCount;
 
   if (totalCount === 0) {
     return (
@@ -596,7 +669,7 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
   }
 
   const filterPills: Array<{ id: InlineArtifactFilter; label: string; count: number }> = [
-    { id: "all", label: gt("All"), count: totalCount },
+    { id: "all", label: gt("All"), count: scopedCount },
     ...(images.length > 0
       ? [{ id: "images" as const, label: gt("Images"), count: images.length }]
       : []),
@@ -640,14 +713,54 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
       headingId="thread-details-artifacts"
       title={gt("Artifacts")}
       actions={
-        <ThreadDetailsControl size="xs" variant="ghost" part="meta" onClick={props.onOpenAll}>
-          <span>
-            <T>
-              View all (<Var>{totalCount}</Var>)
-            </T>
-          </span>
-          <ChevronRightIcon aria-hidden className="size-3.5" />
-        </ThreadDetailsControl>
+        <div className="flex items-center gap-1">
+          {hasMultipleTurns && latestTurnArtifacts.totalCount > 0 ? (
+            <div
+              role="group"
+              aria-label={gt("Artifact turn scope")}
+              className="inline-flex items-center rounded-md border border-border/75 bg-muted/40 p-0.5"
+            >
+              <button
+                type="button"
+                aria-pressed={activeScope === "latest"}
+                className={cn(
+                  "cursor-pointer rounded px-1.5 py-0.5 text-3xs font-medium leading-none transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  activeScope === "latest"
+                    ? "bg-info/15 text-info"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setScope("latest")}
+              >
+                <T>
+                  This turn <Var>{latestTurnArtifacts.totalCount}</Var>
+                </T>
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeScope === "all"}
+                className={cn(
+                  "cursor-pointer rounded px-1.5 py-0.5 text-3xs font-medium leading-none transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  activeScope === "all"
+                    ? "bg-info/15 text-info"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                onClick={() => setScope("all")}
+              >
+                <T>
+                  All <Var>{totalCount}</Var>
+                </T>
+              </button>
+            </div>
+          ) : null}
+          <ThreadDetailsControl size="xs" variant="ghost" part="meta" onClick={props.onOpenAll}>
+            <span>
+              <T>
+                View all (<Var>{totalCount}</Var>)
+              </T>
+            </span>
+            <ChevronRightIcon aria-hidden className="size-3.5" />
+          </ThreadDetailsControl>
+        </div>
       }
     >
       {filterPills.length > 2 ? (
@@ -984,6 +1097,7 @@ export function ThreadDetailsArtifacts(props: {
   return (
     <ThreadDetailsArtifactsView
       artifacts={artifacts}
+      latestRunId={threadShell?.latestRun?.runId ?? null}
       threadRef={props.threadRef}
       environmentId={props.threadRef.environmentId}
       workspaceRoot={props.workspaceRoot}

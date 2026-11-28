@@ -24,6 +24,7 @@ import { useState, type ComponentProps } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { PersonalTodoList } from "../personal-todos/PersonalTodoList";
+import { ThreadAttentionBar } from "../personal-todos/ThreadAttentionBar";
 import { ThreadDetailsArtifacts } from "../artifacts/ThreadDetailsArtifacts";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
@@ -346,6 +347,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   showHeading={false}
                 >
                   <div>
+                    <ThreadAttentionBar currentThreadRef={activeThreadRef} />
                     <PersonalTodoList
                       defaultProject={
                         project

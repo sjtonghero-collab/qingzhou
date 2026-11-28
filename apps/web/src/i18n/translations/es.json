@@ -13116,9 +13116,6 @@
   "0d544be807d55bc2": "Consultado a las {time}",
   "1e15f53ae5551a38": "Consultando cuota de {account}…",
   "ea2b174da6dda56f": "Actualizar cuota de {account}",
-  "9e55dfa105af4646": "5h rest.",
-  "e9f3a9337aab62c6": "Semanal",
-  "eac0106e9bcef219": "Consultando cuota…",
   "dde65999323274e3": "Inicia sesión primero en esta cuenta",
   "205cf7623a36dea4": "Sesión caducada; vuelve a iniciar sesión",
   "69a319d61b657211": "CLI oficial de agy no encontrada",
@@ -13127,6 +13124,48 @@
   "62b631dcfa6722f2": "Pulsa actualizar para ver la cuota",
   "0aacb150f99bdd98": [
     "Completadas (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
+  "4d58bb46813392ed": "Alcance de artefactos",
+  "5f9e5233cd2e0552": [
+    "Turno ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "b989b376adde129c": [
+    "Todos ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "26e2b75c1c434144": "5h",
+  "946a10fdfc0993c4": "Sem.",
+  "ace3070cbeb32e31": "Mostrar menos",
+  "6a01d2d6c9a01978": "Pruebas fallidas ({count})",
+  "d6805a1859820c71": "Pruebas aprobadas",
+  "f39f2913160da72a": "Sin pruebas ejecutadas",
+  "83919488c0173782": "Controles fallidos",
+  "ed6de08d060de82d": "Controles aprobados",
+  "e03915c39965be8b": "Compilación fallida",
+  "325989533f85bc7f": "Compilación correcta",
+  "8c8708ab0e36aa7e": "{count} archivos modificados",
+  "326bcd92ce1507b6": "{count} imágenes",
+  "1ff1c421e319853b": "{count} paquetes",
+  "4a8d8f4a4ad794a8": "Artefactos del turno",
+  "9e8a30593cf1dc7d": "Requiere acción",
+  "a553be36e93303cd": "Listo",
+  "1c1c31f4cfd74941": [
+    "Te necesita (",
     {
       "i": 1,
       "k": "_gt_value_1",
