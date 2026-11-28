@@ -24,7 +24,6 @@ import {
   useQuietThreadShell,
 } from "../../state/entities";
 import { RecentTurnUsage, useThreadProviderTurn } from "./RecentTurnUsage";
-import { TurnEvidenceBar } from "./TurnEvidenceBar";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
@@ -85,13 +84,6 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           <div className="mt-1.5 flex">
             <AssistantStatusBadge status="interrupted" />
           </div>
-        ) : null}
-        {row.showAssistantMeta && !row.message.streaming && row.projectedItem?.item.runId ? (
-          <TurnEvidenceBar
-            threadRef={ctx.threadRef}
-            runId={row.projectedItem.item.runId}
-            workspaceRoot={ctx.workspaceRoot}
-          />
         ) : null}
         {row.showAssistantMeta ? (
           <AssistantMessageMeta
