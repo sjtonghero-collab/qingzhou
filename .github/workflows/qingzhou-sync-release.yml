@@ -691,3 +691,78 @@ jobs:
             "$manifest"
 
           gh release edit "$RELEASE_TAG" --draft=false
+
+  report-failure:
+    name: Report release failure
+    needs: [check, sync, build-win]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - name: Record failed stage and next step
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CHECK_RESULT: ${{ needs.check.result }}
+          SYNC_RESULT: ${{ needs.sync.result }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$CHECK_RESULT" == failure ]]; then
+            stage="Check upstream release"
+            advice="查看上游版本查询、网络或 GitHub API 错误，排除后重跑。"
+          elif [[ "$SYNC_RESULT" == failure ]]; then
+            stage="Sync upstream and verify"
+            advice="合并冲突需先处理冲突文件。依赖或校验失败时，先按锁文件同步依赖，再修复日志里的首条错误。"
+          else
+            stage="Build and Release Windows x64"
+            advice="从失败步骤的首条报错排查。依赖或编译错误需修复后重跑。"
+          fi
+
+          failed_step="$(
+            gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate |
+              jq -r --arg stage "$stage" '.jobs[] | select(.name == $stage) | [.steps[]? | select(.conclusion == "failure") | .name][0] // empty'
+          )" || failed_step=""
+
+          case "$failed_step" in
+            "Open or update merge conflict issue")
+              advice="先查看仓库里记录冲突文件的 Issue，解决冲突并通过校验后再发版。"
+              ;;
+            "Verify Windows artifact, updater config, and release files")
+              advice="查看安装包、blockmap 与 nightly.yml 的校验错误，核对文件名、版本和更新配置。"
+              ;;
+            "Publish GitHub Release")
+              advice="查看发布权限和同版本标签。若留下草稿，确认其提交和附件后再处理。"
+              ;;
+          esac
+
+          report="$RUNNER_TEMP/qingzhou-release-failure.md"
+          {
+            echo '## 青舟发版失败'
+            echo
+            printf -- '- 失败阶段：%s\n' "$stage"
+            printf -- '- 失败步骤：%s\n' "${failed_step:-GitHub 未提供具体步骤，请查看运行日志}"
+            printf -- '- 建议：%s\n' "$advice"
+            printf -- '- [运行日志](%s)（第 %s 次尝试）\n' "$RUN_URL" "$GITHUB_RUN_ATTEMPT"
+          } > "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+          # Sync already reports these failures with more context.
+          case "$failed_step" in
+            "Open or update merge conflict issue"|"Run Qingzhou core verification suite"|"Guard workflow isolation and push main")
+              exit 0
+              ;;
+          esac
+
+          title="[Qingzhou] 发版失败 · $stage"
+          issue="$(gh issue list --state open --limit 100 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+          if [[ -n "$issue" ]]; then
+            gh issue comment "$issue" --body-file "$report"
+          else
+            gh issue create --title "$title" --body-file "$report"
+          fi

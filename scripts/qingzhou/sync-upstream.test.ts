@@ -474,6 +474,8 @@ describe("Qingzhou workflow compliance", () => {
           string,
           {
             "runs-on": string;
+            needs?: string[];
+            if?: string;
             steps?: Array<{ id?: string; shell?: string; run?: string }>;
           }
         >;
@@ -487,10 +489,13 @@ describe("Qingzhou workflow compliance", () => {
       "sync_and_build",
       "build_only",
     ]);
-    expect(Object.keys(parsed.jobs)).toEqual(["check", "sync", "build-win"]);
+    expect(Object.keys(parsed.jobs)).toEqual(["check", "sync", "build-win", "report-failure"]);
     expect(parsed.jobs.check?.["runs-on"]).toBe("ubuntu-latest");
     expect(parsed.jobs.sync?.["runs-on"]).toBe("ubuntu-latest");
     expect(parsed.jobs["build-win"]?.["runs-on"]).toBe("windows-latest");
+    expect(parsed.jobs["report-failure"]?.["runs-on"]).toBe("ubuntu-latest");
+    expect(parsed.jobs["report-failure"]?.needs).toEqual(["check", "sync", "build-win"]);
+    expect(parsed.jobs["report-failure"]?.if).toBe("${{ failure() }}");
 
     const pnpmStoreStep = parsed.jobs["build-win"]?.steps?.find((step) => step.id === "pnpm_store");
     expect(pnpmStoreStep?.shell).toBe("bash");
