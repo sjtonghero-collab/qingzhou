@@ -489,3 +489,39 @@ it("shows all global todos inline while tagging new items with defaultProject", 
     threadUrl: "/local/thread-current",
   });
 });
+
+it("auto-collapses completed top-level todos in inline mode and expands them on click", async () => {
+  using _api = installTodosApiMock([
+    {
+      id: "active-1",
+      title: "Open task",
+      projectKey: "local:ledger",
+      projectName: "Ledger",
+      threadUrl: null,
+      completed: false,
+    },
+    {
+      id: "done-1",
+      title: "Finished task",
+      projectKey: "local:ledger",
+      projectName: "Ledger",
+      threadUrl: null,
+      completed: true,
+    },
+  ]);
+
+  await using screen = await render(
+    <PersonalTodoList inline defaultProject={{ key: "local:ledger", name: "Ledger" }} />,
+  );
+
+  await expect.element(screen.getByRole("checkbox", { name: /Open task/ })).toBeVisible();
+  await expect
+    .element(screen.getByRole("checkbox", { name: /Finished task/ }))
+    .not.toBeInTheDocument();
+
+  const toggle = screen.getByRole("button", { name: /Completed \(1\)/ });
+  await expect.element(toggle).toBeVisible();
+  await toggle.click();
+
+  await expect.element(screen.getByRole("checkbox", { name: /Finished task/ })).toBeChecked();
+});

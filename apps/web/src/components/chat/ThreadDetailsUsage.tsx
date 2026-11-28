@@ -9,7 +9,8 @@ import { type LimitPoolWindow, remainingPercent } from "@t3tools/shared/usageLim
 import { formatDuration, formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
-import type { ReactNode } from "react";
+import { RefreshCwIcon } from "lucide-react";
+import { useSyncExternalStore, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -17,7 +18,16 @@ import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/contex
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import {
+  type AntigravityQuotaBucket,
+  type AntigravityQuotaEntry,
+  getAntigravityQuotaSnapshot,
+  getEmptyAntigravityQuotaSnapshot,
+  refreshAntigravityAccountQuota,
+  subscribeAntigravityQuota,
+} from "./antigravityQuotaStore";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
@@ -43,7 +53,243 @@ function limitTone(left: number): UsageTone {
   return null;
 }
 
-/** The selected provider's limit windows in a clean two-line text layout. Clicking opens the usage page. */
+function formatQueriedClock(iso: string): string | null {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return null;
+  const date = new Date(parsed);
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function formatBucketResetShort(
+  bucket: AntigravityQuotaBucket | undefined,
+  now: number,
+  m: ReturnType<typeof useMessages>,
+): string | null {
+  if (!bucket?.resetsAt) return null;
+  const resetsAt = Date.parse(bucket.resetsAt);
+  if (!Number.isFinite(resetsAt) || resetsAt <= now) return null;
+  return formatDuration(resetsAt - now, m);
+}
+
+function formatQuotaError(reason: string, gt: ReturnType<typeof useGT>): string {
+  switch (reason) {
+    case "not_signed_in":
+      return gt("Sign in to this account first");
+    case "auth_expired":
+      return gt("Session expired; sign in again");
+    case "cli_not_found":
+      return gt("Official agy CLI not found");
+    case "timeout":
+      return gt("Quota check timed out");
+    default:
+      return gt("Could not read quota");
+  }
+}
+
+function doNotSubscribeAntigravity() {
+  return () => {};
+}
+
+function AntigravityAccountQuotaCard({
+  provider,
+  isCurrent,
+  entry,
+  refreshing,
+  errorReason,
+  now,
+}: {
+  readonly provider: ServerProvider;
+  readonly isCurrent: boolean;
+  readonly entry: AntigravityQuotaEntry | undefined;
+  readonly refreshing: boolean;
+  readonly errorReason: string | undefined;
+  readonly now: number;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const accountLabel = provider.displayName?.trim() || String(provider.instanceId);
+  const geminiPool = entry?.pools.find((pool) => pool.id === "gemini") ?? entry?.pools[0];
+  const claudePool = entry?.pools.find((pool) => pool.id === "claude");
+  const fiveHour = geminiPool?.buckets.find((bucket) => bucket.window === "5h");
+  const weekly = geminiPool?.buckets.find((bucket) => bucket.window === "weekly");
+  const claudeFiveHour = claudePool?.buckets.find((bucket) => bucket.window === "5h");
+  const claudeWeekly = claudePool?.buckets.find((bucket) => bucket.window === "weekly");
+  const resetShort = formatBucketResetShort(fiveHour, now, m);
+  const queriedClock = entry ? formatQueriedClock(entry.queriedAt) : null;
+
+  const metricTooltip = (
+    <div className="flex flex-col gap-0.5 text-xs">
+      <span className="font-medium text-foreground">{accountLabel}</span>
+      {fiveHour ? (
+        <span className="text-muted-foreground">
+          {gt("Gemini 5h: {left}% left", { left: fiveHour.remainingPercent })}
+          {fiveHour.resetsAt && Date.parse(fiveHour.resetsAt) > now
+            ? ` · ${formatUpcomingTimestamp(fiveHour.resetsAt, timestampFormat, now, undefined, m)}`
+            : ""}
+        </span>
+      ) : null}
+      {weekly ? (
+        <span className="text-muted-foreground">
+          {gt("Gemini weekly: {left}% left", { left: weekly.remainingPercent })}
+          {weekly.resetsAt && Date.parse(weekly.resetsAt) > now
+            ? ` · ${formatUpcomingTimestamp(weekly.resetsAt, timestampFormat, now, undefined, m)}`
+            : ""}
+        </span>
+      ) : null}
+      {claudeFiveHour || claudeWeekly ? (
+        <span className="text-muted-foreground">
+          {claudeFiveHour && claudeWeekly
+            ? gt("Claude pool: 5h {fiveHour}% · Weekly {weekly}%", {
+                fiveHour: claudeFiveHour.remainingPercent,
+                weekly: claudeWeekly.remainingPercent,
+              })
+            : claudeFiveHour
+              ? gt("Claude 5h: {left}% left", { left: claudeFiveHour.remainingPercent })
+              : gt("Claude weekly: {left}% left", { left: claudeWeekly?.remainingPercent ?? 0 })}
+        </span>
+      ) : null}
+      {queriedClock ? (
+        <span className="text-muted-foreground">
+          {gt("Checked at {time}", { time: queriedClock })}
+        </span>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div
+      data-antigravity-quota-card={provider.instanceId}
+      className={cn(
+        "rounded-lg border bg-muted/25 px-2 py-1.5",
+        isCurrent ? "border-info/40" : "border-border/70",
+      )}
+    >
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              isCurrent ? "bg-info" : "bg-muted-foreground/45",
+            )}
+          />
+          <span className="truncate text-xs font-medium text-foreground/90">{accountLabel}</span>
+        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {resetShort ? (
+            <span className="font-mono text-3xs text-muted-foreground tabular-nums">
+              {resetShort}
+            </span>
+          ) : queriedClock ? (
+            <span className="font-mono text-3xs text-muted-foreground tabular-nums">
+              {queriedClock}
+            </span>
+          ) : null}
+          <SharedTooltipTrigger
+            label={
+              refreshing
+                ? gt("Checking {account} quota…", { account: accountLabel })
+                : gt("Refresh {account} quota", { account: accountLabel })
+            }
+            side="left"
+            render={
+              <button
+                type="button"
+                disabled={refreshing}
+                aria-label={gt("Refresh {account} quota", { account: accountLabel })}
+                className="inline-flex size-5 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:cursor-wait disabled:opacity-60"
+                onClick={() => {
+                  void refreshAntigravityAccountQuota(String(provider.instanceId));
+                }}
+              />
+            }
+          >
+            <RefreshCwIcon
+              aria-hidden="true"
+              className={cn("size-3", refreshing && "animate-spin text-info")}
+            />
+          </SharedTooltipTrigger>
+        </div>
+      </div>
+
+      {fiveHour || weekly ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <div
+                tabIndex={0}
+                className="mt-1.5 grid cursor-default grid-cols-2 gap-1.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              />
+            }
+          >
+            {[
+              { id: "5h", label: gt("5h left"), bucket: fiveHour },
+              { id: "weekly", label: gt("Weekly"), bucket: weekly },
+            ].map((item) => {
+              const left = item.bucket?.remainingPercent;
+              const tone = left !== undefined ? limitTone(left) : null;
+              return (
+                <div key={item.id} className="rounded-md bg-background/55 px-1.5 py-1">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="truncate text-3xs text-muted-foreground">{item.label}</span>
+                    <span
+                      className={cn(
+                        "font-mono text-xs font-semibold tabular-nums",
+                        tone === "error"
+                          ? "text-error-foreground"
+                          : tone === "warning"
+                            ? "text-warning-foreground"
+                            : "text-foreground/90",
+                      )}
+                    >
+                      {left !== undefined ? `${left}%` : "-"}
+                    </span>
+                  </div>
+                  <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-muted-foreground/20">
+                    {left !== undefined && left > 0 ? (
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-[width] duration-200",
+                          tone === "error"
+                            ? "bg-error"
+                            : tone === "warning"
+                              ? "bg-warning"
+                              : item.id === "5h" && isCurrent
+                                ? "bg-info"
+                                : "bg-foreground/70",
+                        )}
+                        style={{ width: `${left}%` }}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })}
+          </TooltipTrigger>
+          <TooltipPopup side="left" sideOffset={16}>
+            {metricTooltip}
+          </TooltipPopup>
+        </Tooltip>
+      ) : (
+        <p className="mt-1 text-2xs text-muted-foreground">
+          {refreshing
+            ? gt("Checking quota…")
+            : errorReason
+              ? formatQuotaError(errorReason, gt)
+              : gt("Click refresh to check quota")}
+        </p>
+      )}
+      {errorReason && (fiveHour || weekly) ? (
+        <p className="mt-1 text-3xs text-warning-foreground">{formatQuotaError(errorReason, gt)}</p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The selected provider's limit windows plus independent Antigravity account quota cards. */
 export function ThreadDetailsUsage({
   providerInstanceId,
   model,
@@ -55,24 +301,60 @@ export function ThreadDetailsUsage({
   const now = Date.parse(`${nowMinute}:00Z`);
   const resolved = resolveThreadDetailsLimits(providerInstanceId, model, providers, sources, now);
   const quotas = resolveThreadHttpQuotas(providerInstanceId, sources);
-  if (!resolved && quotas.length === 0) return null;
+  const antigravityProviders = providers.filter(
+    (provider) => provider.driver === "antigravity" && provider.enabled,
+  );
+  const antigravitySnapshot = useSyncExternalStore(
+    antigravityProviders.length > 0 ? subscribeAntigravityQuota : doNotSubscribeAntigravity,
+    antigravityProviders.length > 0
+      ? getAntigravityQuotaSnapshot
+      : getEmptyAntigravityQuotaSnapshot,
+    getEmptyAntigravityQuotaSnapshot,
+  );
+
+  if (!resolved && quotas.length === 0 && antigravityProviders.length === 0) return null;
 
   return (
     <ThreadDetailsSection
       headingId="thread-details-usage-heading"
       title={gt("Usage limits")}
-      showHeading={false}
+      showHeading={antigravityProviders.length > 0}
     >
-      <div className="flex flex-col text-xs">
-        {resolved?.kind === "pool"
-          ? resolved.windows.map((window) => <PoolRow key={window.id} window={window} now={now} />)
-          : resolved &&
-            (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
-              <InstanceRows limits={resolved.limits} now={now} />
-            )}
-        {quotas.map(({ key, accountLabel, window }) => (
-          <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
-        ))}
+      <div className="flex flex-col gap-1.5 text-xs">
+        {resolved || quotas.length > 0 ? (
+          <div className="flex flex-col">
+            {resolved?.kind === "pool"
+              ? resolved.windows.map((window) => (
+                  <PoolRow key={window.id} window={window} now={now} />
+                ))
+              : resolved &&
+                (quotas.length === 0 || limitsNotice(resolved.limits) === null) && (
+                  <InstanceRows limits={resolved.limits} now={now} />
+                )}
+            {quotas.map(({ key, accountLabel, window }) => (
+              <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
+            ))}
+          </div>
+        ) : null}
+
+        {antigravityProviders.length > 0 ? (
+          <div className="flex flex-col gap-1.5 px-1">
+            {antigravityProviders.map((provider) => {
+              const id = String(provider.instanceId);
+              return (
+                <AntigravityAccountQuotaCard
+                  key={id}
+                  provider={provider}
+                  isCurrent={provider.instanceId === providerInstanceId}
+                  entry={antigravitySnapshot.entries[id]}
+                  refreshing={antigravitySnapshot.refreshingIds.has(id)}
+                  errorReason={antigravitySnapshot.errorsByInstance[id]}
+                  now={now}
+                />
+              );
+            })}
+          </div>
+        ) : null}
       </div>
     </ThreadDetailsSection>
   );

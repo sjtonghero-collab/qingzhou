@@ -13111,5 +13111,32 @@
       "v": "v"
     },
     ")"
+  ],
+  "1b14230874f19eb9": "Images",
+  "82e558d2f8e9a798": "Gemini 5h : {left}% restant",
+  "7d67f01634d0141e": "Gemini hebdo : {left}% restant",
+  "3c09eb2a2f370eaa": "Pool Claude : 5h {fiveHour}% · Hebdo {weekly}%",
+  "eb8bbbeee8c86fd2": "Claude 5h : {left}% restant",
+  "0a11ec4abc30e586": "Claude hebdo : {left}% restant",
+  "0d544be807d55bc2": "Vérifié à {time}",
+  "1e15f53ae5551a38": "Vérification du quota de {account}…",
+  "ea2b174da6dda56f": "Actualiser le quota de {account}",
+  "9e55dfa105af4646": "5h rest.",
+  "e9f3a9337aab62c6": "Hebdo",
+  "eac0106e9bcef219": "Vérification du quota…",
+  "dde65999323274e3": "Connectez-vous d’abord à ce compte",
+  "205cf7623a36dea4": "Session expirée ; reconnectez-vous",
+  "69a319d61b657211": "CLI officielle agy introuvable",
+  "d8bdf0cfafe03786": "Délai dépassé lors du contrôle du quota",
+  "806463a0ef786554": "Impossible de lire le quota",
+  "62b631dcfa6722f2": "Cliquer sur actualiser pour vérifier",
+  "0aacb150f99bdd98": [
+    "Terminées (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
   ]
 }

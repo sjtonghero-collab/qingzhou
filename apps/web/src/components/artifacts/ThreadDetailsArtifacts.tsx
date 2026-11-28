@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import {
+  type AssetResource,
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   MessageId,
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 
+import { useAssetUrlState } from "~/assets/assetUrls";
 import { isElectron } from "~/env";
 import { useOpenInPreferredEditor } from "~/editorPreferences";
 import { FileMetadataThreadContext } from "~/hooks/FileMetadataThreadProvider";
@@ -53,6 +55,7 @@ import {
   THREAD_DETAILS_PANEL_ICON_CLASS,
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "../chat/threadDetailsPanelStyles";
+import { workspaceAssetResource } from "../files/filePreviewMode";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { type ArtifactFileExistence, type ArtifactOpenFileRequest } from "./ArtifactWallPanel";
@@ -62,21 +65,27 @@ import {
   type ThreadArtifactsResult,
 } from "./extractThreadArtifacts";
 
-const INLINE_ARTIFACTS_LIMIT = 5;
+const INLINE_LIST_LIMIT = 4;
+const INLINE_IMAGE_LIMIT_ALL = 2;
+const INLINE_IMAGE_LIMIT_ONLY = 4;
+
+type InlineArtifactFilter = "all" | "images" | "files" | "links";
+
+type InlineFileArtifactEntry = {
+  readonly key: string;
+  readonly category: "generated" | "changed";
+  readonly title: string;
+  readonly subtitle: string;
+  readonly fullPath: string;
+  readonly relativePath: string | null;
+  readonly kind: ArtifactFileKind;
+  readonly line?: number | undefined;
+  readonly additions?: number | undefined;
+  readonly deletions?: number | undefined;
+};
 
 type InlineArtifactEntry =
-  | {
-      readonly key: string;
-      readonly category: "generated" | "changed";
-      readonly title: string;
-      readonly subtitle: string;
-      readonly fullPath: string;
-      readonly relativePath: string | null;
-      readonly kind: ArtifactFileKind;
-      readonly line?: number | undefined;
-      readonly additions?: number | undefined;
-      readonly deletions?: number | undefined;
-    }
+  | InlineFileArtifactEntry
   | {
       readonly key: string;
       readonly category: "link";
@@ -94,27 +103,36 @@ type InlineArtifactEntry =
       readonly copyText: string;
     };
 
-function pickInlineArtifactEntries(
-  artifacts: ThreadArtifactsResult,
-  limit = INLINE_ARTIFACTS_LIMIT,
-): readonly InlineArtifactEntry[] {
-  const entries: InlineArtifactEntry[] = [];
+type InlineImageEntry = InlineFileArtifactEntry & {
+  readonly kind: "image";
+};
+
+function collectInlineArtifacts(artifacts: ThreadArtifactsResult) {
+  const images: InlineImageEntry[] = [];
+  const files: Array<Extract<InlineArtifactEntry, { category: "generated" | "changed" }>> = [];
+  const links: Array<Extract<InlineArtifactEntry, { category: "link" }>> = [];
+  const summaries: Array<Extract<InlineArtifactEntry, { category: "summary" }>> = [];
 
   for (const file of artifacts.generatedFiles) {
-    entries.push({
+    const entry = {
       key: file.id,
-      category: "generated",
+      category: "generated" as const,
       title: file.fileName,
       subtitle: file.directory || file.path,
       fullPath: file.fullPath,
       relativePath: file.relativePath,
       kind: file.kind,
       line: file.line,
-    });
+    };
+    if (file.kind === "image") {
+      images.push(entry as InlineImageEntry);
+    } else {
+      files.push(entry);
+    }
   }
 
   for (const file of artifacts.changedFiles) {
-    entries.push({
+    files.push({
       key: file.id,
       category: "changed",
       title: file.fileName,
@@ -128,7 +146,7 @@ function pickInlineArtifactEntries(
   }
 
   for (const link of artifacts.externalLinks) {
-    entries.push({
+    links.push({
       key: link.id,
       category: "link",
       title: link.label ?? link.host,
@@ -137,21 +155,19 @@ function pickInlineArtifactEntries(
     });
   }
 
-  if (entries.length === 0) {
-    for (const item of artifacts.turnSummaries) {
-      entries.push({
-        key: item.id,
-        category: "summary",
-        title: item.summary,
-        subtitle: `#${item.turnNumber}`,
-        messageId: item.messageId,
-        quote: item.quote,
-        copyText: item.summary,
-      });
-    }
+  for (const item of artifacts.turnSummaries) {
+    summaries.push({
+      key: item.id,
+      category: "summary",
+      title: item.summary,
+      subtitle: `#${item.turnNumber}`,
+      messageId: item.messageId,
+      quote: item.quote,
+      copyText: item.summary,
+    });
   }
 
-  return entries.slice(0, limit);
+  return { images, files, links, summaries };
 }
 
 function useInlineFileExistence(
@@ -180,25 +196,207 @@ function useInlineFileExistence(
   return query.isSuccess ? "missing" : "loading";
 }
 
-function InlineFileIcon(props: {
-  readonly category: "generated" | "changed";
-  readonly kind: ArtifactFileKind;
+function InlineFileIconBadge(props: {
+  readonly category: "generated" | "changed" | "link" | "summary";
+  readonly kind?: ArtifactFileKind | undefined;
 }) {
+  if (props.category === "link") {
+    return (
+      <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-info/15 text-info">
+        <GlobeIcon aria-hidden className="size-3.5" />
+      </span>
+    );
+  }
+  if (props.category === "summary") {
+    return (
+      <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <MessageSquareIcon aria-hidden className="size-3.5" />
+      </span>
+    );
+  }
   if (props.category === "changed") {
-    return <FileCodeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />;
+    return (
+      <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <FileCodeIcon aria-hidden className="size-3.5" />
+      </span>
+    );
   }
   switch (props.kind) {
     case "image":
-      return <ImageIcon aria-hidden className="size-4 shrink-0 text-info" />;
+      return (
+        <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-info/15 text-info">
+          <ImageIcon aria-hidden className="size-3.5" />
+        </span>
+      );
     case "web":
-      return <GlobeIcon aria-hidden className="size-4 shrink-0 text-success" />;
+      return (
+        <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-success/15 text-success">
+          <GlobeIcon aria-hidden className="size-3.5" />
+        </span>
+      );
     case "document":
-      return <FileTextIcon aria-hidden className="size-4 shrink-0 text-warning" />;
+      return (
+        <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-warning/15 text-warning">
+          <FileTextIcon aria-hidden className="size-3.5" />
+        </span>
+      );
     case "package":
-      return <PackageIcon aria-hidden className="size-4 shrink-0 text-primary" />;
-    case "file":
-      return <FileIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />;
+      return (
+        <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
+          <PackageIcon aria-hidden className="size-3.5" />
+        </span>
+      );
+    default:
+      return (
+        <span className="inline-flex size-5.5 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+          <FileIcon aria-hidden className="size-3.5" />
+        </span>
+      );
   }
+}
+
+function InlineArtifactImageCard(props: {
+  readonly entry: InlineImageEntry;
+  readonly threadRef?: ScopedThreadRef | null | undefined;
+  readonly environmentId: EnvironmentId | null;
+  readonly workspaceRoot?: string | undefined;
+  readonly canRevealInFolder: boolean;
+  readonly copied: boolean;
+  readonly resolveFileExistence?: ((fullPath: string) => ArtifactFileExistence) | undefined;
+  readonly onOpenFile: (request: ArtifactOpenFileRequest) => void;
+  readonly onRevealFile: (fullPath: string) => void;
+  readonly onCopy: (key: string, value: string) => void;
+}) {
+  const gt = useGT();
+  const { entry } = props;
+  const [imageError, setImageError] = useState(false);
+  const existence = useInlineFileExistence(
+    props.environmentId,
+    entry.fullPath,
+    props.workspaceRoot,
+    props.resolveFileExistence,
+  );
+  const missing = existence === "missing";
+
+  const resource: AssetResource | null =
+    !missing && props.threadRef && props.environmentId !== null
+      ? props.workspaceRoot
+        ? workspaceAssetResource({
+            kind: "media-file",
+            threadRef: props.threadRef,
+            draft: false,
+            workspaceRoot: props.workspaceRoot,
+            absolutePath: entry.fullPath,
+          })
+        : {
+            _tag: "media-file",
+            threadId: props.threadRef.threadId,
+            path: entry.fullPath,
+          }
+      : null;
+
+  const assetUrl = useAssetUrlState(props.environmentId, resource);
+  const thumbnailSrc = !missing && !imageError && assetUrl._tag === "Success" ? assetUrl.url : null;
+
+  return (
+    <li className="group relative overflow-hidden rounded-lg border border-border/80 bg-muted/35">
+      <SharedTooltipTrigger
+        label={missing ? gt("File removed") : entry.fullPath}
+        variant={missing ? "default" : "code"}
+        side="left"
+        render={
+          <button
+            type="button"
+            disabled={missing}
+            className={cn(
+              "relative flex h-16 w-full cursor-pointer flex-col justify-end overflow-hidden text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              missing && "cursor-not-allowed opacity-65",
+            )}
+            onClick={() =>
+              props.onOpenFile({
+                fullPath: entry.fullPath,
+                relativePath: entry.relativePath,
+                kind: entry.kind,
+                line: entry.line,
+              })
+            }
+          />
+        }
+      >
+        {thumbnailSrc ? (
+          <img
+            src={thumbnailSrc}
+            alt={entry.title}
+            loading="lazy"
+            className="absolute inset-0 size-full object-cover transition-transform duration-200 group-hover:scale-105"
+            onError={() => setImageError(true)}
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-info/15 via-muted/40 to-card">
+            <ImageIcon aria-hidden className="size-5 text-info/70" />
+          </div>
+        )}
+        <div className="relative z-10 flex items-center gap-1 bg-background/80 px-1.5 py-0.5 backdrop-blur-xs">
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-2xs font-medium leading-4",
+              missing ? "text-muted-foreground line-through" : "text-foreground",
+            )}
+          >
+            {entry.title}
+          </span>
+          {missing ? (
+            <span className="shrink-0 rounded bg-destructive/15 px-1 text-3xs font-medium text-destructive">
+              <T>File removed</T>
+            </span>
+          ) : null}
+        </div>
+      </SharedTooltipTrigger>
+
+      <div className="pointer-events-none absolute right-1 top-1 z-20 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+        {props.canRevealInFolder && !missing ? (
+          <SharedTooltipTrigger
+            label={gt("Reveal in folder")}
+            side="left"
+            render={
+              <button
+                type="button"
+                aria-label={gt("Reveal in folder")}
+                className="inline-flex size-5 items-center justify-center rounded bg-background/85 text-foreground shadow-xs backdrop-blur-xs hover:bg-background"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  props.onRevealFile(entry.fullPath);
+                }}
+              />
+            }
+          >
+            <FolderOpenIcon aria-hidden className="size-3" />
+          </SharedTooltipTrigger>
+        ) : null}
+        <SharedTooltipTrigger
+          label={props.copied ? gt("Copied") : gt("Copy path")}
+          side="left"
+          render={
+            <button
+              type="button"
+              aria-label={gt("Copy path")}
+              className="inline-flex size-5 items-center justify-center rounded bg-background/85 text-foreground shadow-xs backdrop-blur-xs hover:bg-background"
+              onClick={(event) => {
+                event.stopPropagation();
+                props.onCopy(entry.key, entry.fullPath);
+              }}
+            />
+          }
+        >
+          {props.copied ? (
+            <CheckIcon aria-hidden className="size-3 text-success" />
+          ) : (
+            <CopyIcon aria-hidden className="size-3" />
+          )}
+        </SharedTooltipTrigger>
+      </div>
+    </li>
+  );
 }
 
 function InlineArtifactFileRow(props: {
@@ -247,7 +445,7 @@ function InlineArtifactFileRow(props: {
           />
         }
       >
-        <InlineFileIcon category={entry.category} kind={entry.kind} />
+        <InlineFileIconBadge category={entry.category} kind={entry.kind} />
         <span
           className={cn(
             "flex min-w-0 flex-1 flex-col gap-0.5",
@@ -333,6 +531,7 @@ function InlineArtifactFileRow(props: {
 
 interface ThreadDetailsArtifactsViewProps {
   readonly artifacts: ThreadArtifactsResult;
+  readonly threadRef?: ScopedThreadRef | null | undefined;
   readonly environmentId: EnvironmentId | null;
   readonly workspaceRoot?: string | undefined;
   readonly canRevealInFolder: boolean;
@@ -347,6 +546,7 @@ interface ThreadDetailsArtifactsViewProps {
 
 export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProps) {
   const gt = useGT();
+  const [filter, setFilter] = useState<InlineArtifactFilter>("all");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -372,7 +572,7 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
     }, 1500);
   };
 
-  const entries = pickInlineArtifactEntries(props.artifacts);
+  const { images, files, links, summaries } = collectInlineArtifacts(props.artifacts);
   const totalCount = props.artifacts.totalCount;
 
   if (totalCount === 0) {
@@ -395,6 +595,46 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
     );
   }
 
+  const filterPills: Array<{ id: InlineArtifactFilter; label: string; count: number }> = [
+    { id: "all", label: gt("All"), count: totalCount },
+    ...(images.length > 0
+      ? [{ id: "images" as const, label: gt("Images"), count: images.length }]
+      : []),
+    ...(files.length > 0
+      ? [{ id: "files" as const, label: gt("Files"), count: files.length }]
+      : []),
+    ...(links.length > 0
+      ? [{ id: "links" as const, label: gt("Links"), count: links.length }]
+      : []),
+  ];
+
+  const activeFilter: InlineArtifactFilter = filterPills.some((pill) => pill.id === filter)
+    ? filter
+    : "all";
+
+  const visibleImages =
+    activeFilter === "images"
+      ? images.slice(0, INLINE_IMAGE_LIMIT_ONLY)
+      : activeFilter === "all"
+        ? images.slice(0, INLINE_IMAGE_LIMIT_ALL)
+        : [];
+
+  let listEntries: InlineArtifactEntry[] = [];
+  if (activeFilter === "files") {
+    listEntries = files.slice(0, INLINE_LIST_LIMIT);
+  } else if (activeFilter === "links") {
+    listEntries = links.slice(0, INLINE_LIST_LIMIT);
+  } else if (activeFilter === "all") {
+    const remainingSlots = Math.max(2, INLINE_LIST_LIMIT - (visibleImages.length > 0 ? 1 : 0));
+    const combined: InlineArtifactEntry[] = [...files, ...links];
+    if (combined.length === 0 && visibleImages.length === 0) {
+      combined.push(...summaries);
+    }
+    listEntries = combined.slice(0, remainingSlots);
+  }
+
+  const visibleCount = visibleImages.length + listEntries.length;
+
   return (
     <ThreadDetailsSection
       headingId="thread-details-artifacts"
@@ -410,44 +650,140 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
         </ThreadDetailsControl>
       }
     >
-      <ul className="m-0 list-none p-0">
-        {entries.map((entry) => {
-          const copied = copiedKey === entry.key;
-          if (entry.category === "generated" || entry.category === "changed") {
+      {filterPills.length > 2 ? (
+        <div
+          role="group"
+          aria-label={gt("Filter artifacts")}
+          className="mb-1.5 flex flex-wrap gap-1 px-1.5"
+        >
+          {filterPills.map((pill) => {
+            const active = pill.id === activeFilter;
             return (
-              <InlineArtifactFileRow
-                key={entry.key}
-                entry={entry}
-                environmentId={props.environmentId}
-                workspaceRoot={props.workspaceRoot}
-                canRevealInFolder={props.canRevealInFolder}
-                copied={copied}
-                resolveFileExistence={props.resolveFileExistence}
-                onOpenFile={props.onOpenFile}
-                onRevealFile={props.onRevealFile}
-                onCopy={handleCopy}
-              />
+              <button
+                key={pill.id}
+                type="button"
+                aria-pressed={active}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  active
+                    ? "bg-info/15 text-info"
+                    : "bg-muted/55 text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+                onClick={() => setFilter(pill.id)}
+              >
+                <span>{pill.label}</span>
+                <span className="font-mono text-3xs tabular-nums opacity-80">{pill.count}</span>
+              </button>
             );
-          }
+          })}
+        </div>
+      ) : null}
 
-          if (entry.category === "link") {
+      {visibleImages.length > 0 ? (
+        <ul className="m-0 mb-1.5 grid list-none grid-cols-2 gap-1.5 px-1.5 p-0">
+          {visibleImages.map((entry) => (
+            <InlineArtifactImageCard
+              key={entry.key}
+              entry={entry}
+              threadRef={props.threadRef}
+              environmentId={props.environmentId}
+              workspaceRoot={props.workspaceRoot}
+              canRevealInFolder={props.canRevealInFolder}
+              copied={copiedKey === entry.key}
+              resolveFileExistence={props.resolveFileExistence}
+              onOpenFile={props.onOpenFile}
+              onRevealFile={props.onRevealFile}
+              onCopy={handleCopy}
+            />
+          ))}
+        </ul>
+      ) : null}
+
+      {listEntries.length > 0 ? (
+        <ul className="m-0 list-none p-0">
+          {listEntries.map((entry) => {
+            const copied = copiedKey === entry.key;
+            if (entry.category === "generated" || entry.category === "changed") {
+              return (
+                <InlineArtifactFileRow
+                  key={entry.key}
+                  entry={entry}
+                  environmentId={props.environmentId}
+                  workspaceRoot={props.workspaceRoot}
+                  canRevealInFolder={props.canRevealInFolder}
+                  copied={copied}
+                  resolveFileExistence={props.resolveFileExistence}
+                  onOpenFile={props.onOpenFile}
+                  onRevealFile={props.onRevealFile}
+                  onCopy={handleCopy}
+                />
+              );
+            }
+
+            if (entry.category === "link") {
+              return (
+                <li key={entry.key} className="group relative flex items-center rounded-lg">
+                  <SharedTooltipTrigger
+                    label={entry.url}
+                    variant="code"
+                    side="left"
+                    render={
+                      <ThreadDetailsControl
+                        size="sm"
+                        variant="ghost"
+                        part="row"
+                        multiline
+                        onClick={() => props.onOpenExternalUrl(entry.url)}
+                      />
+                    }
+                  >
+                    <InlineFileIconBadge category="link" />
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5 pe-6">
+                      <span className="truncate text-sm font-medium leading-4 text-foreground/85">
+                        {entry.title}
+                      </span>
+                      <span className="truncate text-2xs font-normal leading-4 text-muted-foreground">
+                        {entry.subtitle}
+                      </span>
+                    </span>
+                  </SharedTooltipTrigger>
+                  <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+                    <SharedTooltipTrigger
+                      label={copied ? gt("Copied") : gt("Copy link")}
+                      side="left"
+                      render={
+                        <ThreadDetailsControl
+                          size="icon-xs"
+                          variant="ghost"
+                          part="icon"
+                          aria-label={gt("Copy link")}
+                          onClick={() => handleCopy(entry.key, entry.url)}
+                        />
+                      }
+                    >
+                      {copied ? (
+                        <CheckIcon aria-hidden className="size-3.5 text-success" />
+                      ) : (
+                        <CopyIcon aria-hidden className="size-3.5" />
+                      )}
+                    </SharedTooltipTrigger>
+                  </div>
+                </li>
+              );
+            }
+
+            if (entry.category !== "summary") return null;
+
             return (
               <li key={entry.key} className="group relative flex items-center rounded-lg">
-                <SharedTooltipTrigger
-                  label={entry.url}
-                  variant="code"
-                  side="left"
-                  render={
-                    <ThreadDetailsControl
-                      size="sm"
-                      variant="ghost"
-                      part="row"
-                      multiline
-                      onClick={() => props.onOpenExternalUrl(entry.url)}
-                    />
-                  }
+                <ThreadDetailsControl
+                  size="sm"
+                  variant="ghost"
+                  part="row"
+                  multiline
+                  onClick={() => props.onJumpToMessage(entry.messageId, entry.quote)}
                 >
-                  <GlobeIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
+                  <InlineFileIconBadge category="summary" />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5 pe-6">
                     <span className="truncate text-sm font-medium leading-4 text-foreground/85">
                       {entry.title}
@@ -456,18 +792,18 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
                       {entry.subtitle}
                     </span>
                   </span>
-                </SharedTooltipTrigger>
+                </ThreadDetailsControl>
                 <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
                   <SharedTooltipTrigger
-                    label={copied ? gt("Copied") : gt("Copy link")}
+                    label={copied ? gt("Copied") : gt("Copy summary")}
                     side="left"
                     render={
                       <ThreadDetailsControl
                         size="icon-xs"
                         variant="ghost"
                         part="icon"
-                        aria-label={gt("Copy link")}
-                        onClick={() => handleCopy(entry.key, entry.url)}
+                        aria-label={gt("Copy summary")}
+                        onClick={() => handleCopy(entry.key, entry.copyText)}
                       />
                     }
                   >
@@ -480,55 +816,11 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
                 </div>
               </li>
             );
-          }
+          })}
+        </ul>
+      ) : null}
 
-          if (entry.category !== "summary") return null;
-
-          return (
-            <li key={entry.key} className="group relative flex items-center rounded-lg">
-              <ThreadDetailsControl
-                size="sm"
-                variant="ghost"
-                part="row"
-                multiline
-                onClick={() => props.onJumpToMessage(entry.messageId, entry.quote)}
-              >
-                <MessageSquareIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5 pe-6">
-                  <span className="truncate text-sm font-medium leading-4 text-foreground/85">
-                    {entry.title}
-                  </span>
-                  <span className="truncate text-2xs font-normal leading-4 text-muted-foreground">
-                    {entry.subtitle}
-                  </span>
-                </span>
-              </ThreadDetailsControl>
-              <div className="pointer-events-none absolute right-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-                <SharedTooltipTrigger
-                  label={copied ? gt("Copied") : gt("Copy summary")}
-                  side="left"
-                  render={
-                    <ThreadDetailsControl
-                      size="icon-xs"
-                      variant="ghost"
-                      part="icon"
-                      aria-label={gt("Copy summary")}
-                      onClick={() => handleCopy(entry.key, entry.copyText)}
-                    />
-                  }
-                >
-                  {copied ? (
-                    <CheckIcon aria-hidden className="size-3.5 text-success" />
-                  ) : (
-                    <CopyIcon aria-hidden className="size-3.5" />
-                  )}
-                </SharedTooltipTrigger>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {totalCount > entries.length ? (
+      {activeFilter === "all" && totalCount > visibleCount ? (
         <ThreadDetailsControl
           variant="ghost"
           size="sm"
@@ -692,6 +984,7 @@ export function ThreadDetailsArtifacts(props: {
   return (
     <ThreadDetailsArtifactsView
       artifacts={artifacts}
+      threadRef={props.threadRef}
       environmentId={props.threadRef.environmentId}
       workspaceRoot={props.workspaceRoot}
       canRevealInFolder={canRevealInFolder}

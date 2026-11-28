@@ -13111,5 +13111,32 @@
       "v": "v"
     },
     ")"
+  ],
+  "1b14230874f19eb9": "Bilder",
+  "82e558d2f8e9a798": "Gemini 5h: {left} % übrig",
+  "7d67f01634d0141e": "Gemini Woche: {left} % übrig",
+  "3c09eb2a2f370eaa": "Claude-Pool: 5h {fiveHour} % · Woche {weekly} %",
+  "eb8bbbeee8c86fd2": "Claude 5h: {left} % übrig",
+  "0a11ec4abc30e586": "Claude Woche: {left} % übrig",
+  "0d544be807d55bc2": "Geprüft um {time}",
+  "1e15f53ae5551a38": "Kontingent für {account} wird geprüft…",
+  "ea2b174da6dda56f": "Kontingent für {account} aktualisieren",
+  "9e55dfa105af4646": "5h übrig",
+  "e9f3a9337aab62c6": "Woche",
+  "eac0106e9bcef219": "Kontingent wird geprüft…",
+  "dde65999323274e3": "Bitte zuerst bei diesem Konto anmelden",
+  "205cf7623a36dea4": "Sitzung abgelaufen; erneut anmelden",
+  "69a319d61b657211": "Offizielle agy-CLI nicht gefunden",
+  "d8bdf0cfafe03786": "Zeitüberschreitung bei Kontingentprüfung",
+  "806463a0ef786554": "Kontingent konnte nicht gelesen werden",
+  "62b631dcfa6722f2": "Zum Prüfen auf Aktualisieren klicken",
+  "0aacb150f99bdd98": [
+    "Erledigt (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
   ]
 }

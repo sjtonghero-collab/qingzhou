@@ -320,6 +320,15 @@ describe("ThreadDetailsArtifactsView", () => {
 
     await screen.getByRole("button", { name: /View all/ }).click();
     expect(onOpenAll).toHaveBeenCalledTimes(1);
+
+    const filterGroup = screen.getByRole("group", { name: "Filter artifacts" });
+    await filterGroup.getByRole("button", { name: /^Links/ }).click();
+    await expect.element(screen.getByText("Qingzhou v2 Release")).toBeVisible();
+    await expect.element(screen.getByText("v17.png")).not.toBeInTheDocument();
+
+    await filterGroup.getByRole("button", { name: /^Images/ }).click();
+    await expect.element(screen.getByText("v17.png")).toBeVisible();
+    await expect.element(screen.getByText("Qingzhou v2 Release")).not.toBeInTheDocument();
   });
 
   it("renders a compact empty row when the thread has no artifacts", async () => {

@@ -13118,5 +13118,32 @@
       "v": "v"
     },
     ")"
+  ],
+  "1b14230874f19eb9": "Bilder",
+  "82e558d2f8e9a798": "Gemini 5h: {left}% kvar",
+  "7d67f01634d0141e": "Gemini vecka: {left}% kvar",
+  "3c09eb2a2f370eaa": "Claude-pool: 5h {fiveHour}% · Vecka {weekly}%",
+  "eb8bbbeee8c86fd2": "Claude 5h: {left}% kvar",
+  "0a11ec4abc30e586": "Claude vecka: {left}% kvar",
+  "0d544be807d55bc2": "Kontrollerad {time}",
+  "1e15f53ae5551a38": "Kontrollerar kvot för {account}…",
+  "ea2b174da6dda56f": "Uppdatera kvot för {account}",
+  "9e55dfa105af4646": "5h kvar",
+  "e9f3a9337aab62c6": "Vecka",
+  "eac0106e9bcef219": "Kontrollerar kvot…",
+  "dde65999323274e3": "Logga in på detta konto först",
+  "205cf7623a36dea4": "Sessionen har löpt ut; logga in igen",
+  "69a319d61b657211": "Officiell agy CLI hittades inte",
+  "d8bdf0cfafe03786": "Tidsgränsen för kvotkontroll överskreds",
+  "806463a0ef786554": "Kunde inte läsa kvot",
+  "62b631dcfa6722f2": "Klicka på uppdatera för att se kvot",
+  "0aacb150f99bdd98": [
+    "Klara (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
   ]
 }

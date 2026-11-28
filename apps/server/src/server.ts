@@ -248,6 +248,7 @@ import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
+import * as AntigravityQuotaRoute from "./qingzhou/AntigravityQuotaRoute.ts";
 import * as PersonalTodosRoute from "./qingzhou/PersonalTodosRoute.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
@@ -924,6 +925,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
+    AntigravityQuotaRoute.layer,
     PersonalTodosRoute.layer,
     GuestHttp.layer,
     LinkThreadHttp.layer,

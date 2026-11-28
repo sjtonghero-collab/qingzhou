@@ -1,10 +1,11 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { cn, randomUUID } from "~/lib/utils";
-import { useGT, T } from "gt-react";
+import { useGT, T, Var } from "gt-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 import {
   CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   ListPlusIcon,
   ListTodoIcon,
   MessageSquareIcon,
@@ -35,6 +36,51 @@ function doNotSubscribe() {
   return () => {};
 }
 
+function TodoProgressRing({
+  completed,
+  total,
+}: {
+  readonly completed: number;
+  readonly total: number;
+}) {
+  const ratio = total > 0 ? Math.max(0, Math.min(1, completed / total)) : 0;
+  const radius = 5;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - ratio);
+  return (
+    <span className="inline-flex items-center gap-1.5 font-mono text-2xs font-normal text-muted-foreground tabular-nums">
+      <svg aria-hidden="true" viewBox="0 0 14 14" className="size-3.5 -rotate-90">
+        <circle
+          cx="7"
+          cy="7"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          className="text-foreground/15"
+        />
+        {completed > 0 ? (
+          <circle
+            cx="7"
+            cy="7"
+            r={radius}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            className="text-foreground/65 transition-[stroke-dashoffset] duration-200"
+          />
+        ) : null}
+      </svg>
+      <span>
+        {completed}/{total}
+      </span>
+    </span>
+  );
+}
+
 interface PersonalTodoListProps {
   project?: { key: string; name: string };
   /** Metadata tag applied to new items without filtering the visible list (used for unified global to-dos). */
@@ -59,6 +105,7 @@ export function PersonalTodoList({
   const scopeLabel = project ? gt("Project to-dos") : gt("Global to-dos");
   const dialogTitle = source ? gt("Save response as a to-do") : scopeLabel;
   const [open, setOpen] = useState(false);
+  const [showCompleted, setShowCompleted] = useState(false);
   const snapshot = useSyncExternalStore(
     source ? doNotSubscribe : subscribePersonalTodos,
     source ? getEmptyPersonalTodosSnapshot : getPersonalTodosSnapshot,
@@ -94,28 +141,52 @@ export function PersonalTodoList({
     else rowsByParent.set(todo.parentId, [todo]);
   }
 
+  const topLevelTodos = rowsByParent.get(undefined) ?? [];
+  const activeTopTodos = inline ? topLevelTodos.filter((todo) => !todo.completed) : topLevelTodos;
+  const completedTopTodos = inline ? topLevelTodos.filter((todo) => todo.completed) : [];
+  const totalCount = visibleTodos.length;
+  const completedCount = visibleTodos.filter((todo) => todo.completed).length;
+
   function renderRow(todo: PersonalTodo) {
     const link = normalizeTodoThreadUrl(todo.threadUrl);
     const showConversationLink = link !== null && link !== currentPathname;
     const publicHref =
       showConversationLink && router ? router.history.createHref(link) : (link ?? undefined);
+    const isCurrentProject =
+      !project &&
+      !todo.parentId &&
+      defaultProject !== undefined &&
+      todo.projectKey === defaultProject.key;
 
     return (
-      <div className="flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-muted/40">
-        <input
-          aria-label={
-            todo.projectName && !project && !todo.parentId
-              ? `${todo.title} ${todo.projectName}`
-              : todo.title
-          }
-          className="mt-0.5 accent-primary"
-          type="checkbox"
-          checked={todo.completed}
-          onChange={(event) => {
-            const completed = event.currentTarget.checked;
-            void update((current) => setTodoCompleted(current, todo.id, completed));
-          }}
-        />
+      <div className="group flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-muted/45">
+        <label className="relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center">
+          <input
+            aria-label={
+              todo.projectName && !project && !todo.parentId
+                ? `${todo.title} ${todo.projectName}`
+                : todo.title
+            }
+            className="peer sr-only"
+            type="checkbox"
+            checked={todo.completed}
+            onChange={(event) => {
+              const completed = event.currentTarget.checked;
+              void update((current) => setTodoCompleted(current, todo.id, completed));
+            }}
+          />
+          <span
+            aria-hidden="true"
+            className={cn(
+              "inline-flex size-3.5 items-center justify-center rounded-full border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring",
+              todo.completed
+                ? "border-foreground/25 bg-foreground/12 text-muted-foreground"
+                : "border-muted-foreground/65 bg-transparent group-hover:border-foreground/70",
+            )}
+          >
+            {todo.completed ? <CheckIcon className="size-2.5" strokeWidth={2.5} /> : null}
+          </span>
+        </label>
         <div className="min-w-0 flex-1">
           {editing?.id === todo.id ? (
             <form
@@ -171,15 +242,26 @@ export function PersonalTodoList({
             <button
               type="button"
               aria-label={todo.title}
-              className={cn(
-                "block w-full cursor-pointer text-left break-words hover:underline focus-visible:outline-ring",
-                todo.completed && "text-muted-foreground line-through",
-              )}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 text-left focus-visible:outline-ring"
               onClick={() => setEditing({ id: todo.id, title: todo.title })}
             >
-              {todo.title}
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-xs leading-4 group-hover:text-foreground",
+                  todo.completed ? "text-muted-foreground/80 line-through" : "text-foreground/90",
+                )}
+              >
+                {todo.title}
+              </span>
               {!project && !todo.parentId && todo.projectName ? (
-                <span className="block text-xs text-muted-foreground">{todo.projectName}</span>
+                <span
+                  className={cn(
+                    "max-w-20 shrink-0 truncate rounded px-1.5 py-0.5 text-3xs font-medium leading-none",
+                    isCurrentProject ? "bg-info/15 text-info" : "bg-muted/80 text-muted-foreground",
+                  )}
+                >
+                  {todo.projectName}
+                </span>
               ) : null}
             </button>
           )}
@@ -244,10 +326,73 @@ export function PersonalTodoList({
     );
   }
 
+  function renderTopLevelItem(todo: PersonalTodo) {
+    return (
+      <li key={todo.id}>
+        {renderRow(todo)}
+        {subtaskParentId === todo.id ? (
+          <form
+            className="mx-1.5 my-1 ml-6"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (submittingSubtaskRef.current || !subtaskTitle.trim()) return;
+              submittingSubtaskRef.current = true;
+              setSubmittingSubtask(true);
+              const child = {
+                ...addTodo(randomUUID(), subtaskTitle, todo.projectKey, todo.projectName, null),
+                parentId: todo.id,
+              };
+              void update((current) => [...current, child])
+                .then((ok) => {
+                  if (ok) {
+                    setSubtaskParentId(null);
+                    setSubtaskTitle("");
+                  }
+                })
+                .finally(() => {
+                  submittingSubtaskRef.current = false;
+                  setSubmittingSubtask(false);
+                });
+            }}
+          >
+            <InputGroup>
+              <InputGroupInput
+                aria-label={gt("Subtask title")}
+                placeholder={gt("Subtask title")}
+                size="sm"
+                value={subtaskTitle}
+                onChange={(event) => setSubtaskTitle(event.target.value)}
+                maxLength={300}
+              />
+              <InputGroupAddon align="inline-end" inset="pill">
+                <Button
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  type="submit"
+                  aria-label={gt("Add subtask")}
+                  disabled={submittingSubtask || !subtaskTitle.trim()}
+                >
+                  <PlusIcon aria-hidden="true" />
+                </Button>
+              </InputGroupAddon>
+            </InputGroup>
+          </form>
+        ) : null}
+        {rowsByParent.has(todo.id) ? (
+          <ul className="ml-3.5 border-l border-border/75 pl-1.5">
+            {rowsByParent.get(todo.id)?.map((child) => (
+              <li key={child.id}>{renderRow(child)}</li>
+            ))}
+          </ul>
+        ) : null}
+      </li>
+    );
+  }
+
   const content = (
-    <div className="space-y-2 text-sm">
+    <div className="space-y-1.5 text-sm">
       <form
-        className="flex gap-2"
+        className="flex gap-2 px-1"
         onSubmit={(event) => {
           event.preventDefault();
           if (submittingTodoRef.current || !title.trim()) return;
@@ -301,7 +446,7 @@ export function PersonalTodoList({
         </InputGroup>
       </form>
       {saveFailed || readFailed ? (
-        <p role="alert">
+        <p role="alert" className="px-2 text-xs text-destructive">
           {readFailed ? (
             <button
               type="button"
@@ -318,88 +463,62 @@ export function PersonalTodoList({
         </p>
       ) : null}
       {!source && visibleTodos.length === 0 && !readFailed ? (
-        <p className="px-2 py-2 text-xs text-muted-foreground">
+        <p className="px-2 py-1.5 text-xs text-muted-foreground">
           <T>No to-dos yet</T>
         </p>
       ) : null}
-      {!source ? (
-        <ul className="max-h-56 space-y-1 overflow-auto">
-          {rowsByParent.get(undefined)?.map((todo) => (
-            <li key={todo.id}>
-              {renderRow(todo)}
-              {subtaskParentId === todo.id ? (
-                <form
-                  className="mx-2 mb-1 ml-6"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (submittingSubtaskRef.current || !subtaskTitle.trim()) return;
-                    submittingSubtaskRef.current = true;
-                    setSubmittingSubtask(true);
-                    const child = {
-                      ...addTodo(
-                        randomUUID(),
-                        subtaskTitle,
-                        todo.projectKey,
-                        todo.projectName,
-                        null,
-                      ),
-                      parentId: todo.id,
-                    };
-                    void update((current) => [...current, child])
-                      .then((ok) => {
-                        if (ok) {
-                          setSubtaskParentId(null);
-                          setSubtaskTitle("");
-                        }
-                      })
-                      .finally(() => {
-                        submittingSubtaskRef.current = false;
-                        setSubmittingSubtask(false);
-                      });
-                  }}
-                >
-                  <InputGroup>
-                    <InputGroupInput
-                      aria-label={gt("Subtask title")}
-                      placeholder={gt("Subtask title")}
-                      size="sm"
-                      value={subtaskTitle}
-                      onChange={(event) => setSubtaskTitle(event.target.value)}
-                      maxLength={300}
-                    />
-                    <InputGroupAddon align="inline-end" inset="pill">
-                      <Button
-                        size="icon-micro"
-                        variant="ghost-muted"
-                        type="submit"
-                        aria-label={gt("Add subtask")}
-                        disabled={submittingSubtask || !subtaskTitle.trim()}
-                      >
-                        <PlusIcon aria-hidden="true" />
-                      </Button>
-                    </InputGroupAddon>
-                  </InputGroup>
-                </form>
-              ) : null}
-              {rowsByParent.has(todo.id) ? (
-                <ul className="ml-4 border-l border-border pl-1">
-                  {rowsByParent.get(todo.id)?.map((child) => (
-                    <li key={child.id}>{renderRow(child)}</li>
-                  ))}
+      {!source && (activeTopTodos.length > 0 || completedTopTodos.length > 0) ? (
+        <div className="max-h-60 space-y-1 overflow-auto">
+          {activeTopTodos.length > 0 ? (
+            <ul className="space-y-0.5">
+              {activeTopTodos.map((todo) => renderTopLevelItem(todo))}
+            </ul>
+          ) : null}
+          {completedTopTodos.length > 0 ? (
+            <div className="px-1 pt-0.5">
+              <button
+                type="button"
+                aria-expanded={showCompleted}
+                className="flex w-full cursor-pointer items-center justify-between rounded-md bg-muted/40 px-2 py-1 text-2xs font-medium text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+                onClick={() => setShowCompleted((current) => !current)}
+              >
+                <span>
+                  <T>
+                    Completed (<Var>{completedTopTodos.length}</Var>)
+                  </T>
+                </span>
+                {showCompleted ? (
+                  <ChevronDownIcon className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronRightIcon className="size-3.5" aria-hidden="true" />
+                )}
+              </button>
+              {showCompleted ? (
+                <ul className="mt-1 space-y-0.5">
+                  {completedTopTodos.map((todo) => renderTopLevelItem(todo))}
                 </ul>
               ) : null}
-            </li>
-          ))}
-        </ul>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
 
   if (inline) {
     return (
-      <details open className="px-1">
-        <summary className="mb-2 cursor-pointer px-1 text-xs font-medium text-muted-foreground">
-          {scopeLabel}
+      <details open className="group/todo px-0.5">
+        <summary className="mb-1.5 flex cursor-pointer list-none items-center justify-between px-2 py-0.5 text-2xs font-medium text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
+          <span className="inline-flex items-center gap-1">
+            <ChevronRightIcon
+              aria-hidden="true"
+              className="size-3 transition-transform group-open/todo:rotate-90"
+            />
+            <span>{scopeLabel}</span>
+          </span>
+          {totalCount > 0 ? (
+            <TodoProgressRing completed={completedCount} total={totalCount} />
+          ) : null}
         </summary>
         {content}
       </details>

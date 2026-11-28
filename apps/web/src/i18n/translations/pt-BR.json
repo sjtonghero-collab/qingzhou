@@ -13111,5 +13111,32 @@
       "v": "v"
     },
     ")"
+  ],
+  "1b14230874f19eb9": "Imagens",
+  "82e558d2f8e9a798": "Gemini 5h: {left}% restante",
+  "7d67f01634d0141e": "Gemini semanal: {left}% restante",
+  "3c09eb2a2f370eaa": "Pool Claude: 5h {fiveHour}% · Semanal {weekly}%",
+  "eb8bbbeee8c86fd2": "Claude 5h: {left}% restante",
+  "0a11ec4abc30e586": "Claude semanal: {left}% restante",
+  "0d544be807d55bc2": "Verificado às {time}",
+  "1e15f53ae5551a38": "Verificando cota de {account}…",
+  "ea2b174da6dda56f": "Atualizar cota de {account}",
+  "9e55dfa105af4646": "5h rest.",
+  "e9f3a9337aab62c6": "Semanal",
+  "eac0106e9bcef219": "Verificando cota…",
+  "dde65999323274e3": "Entre nesta conta primeiro",
+  "205cf7623a36dea4": "Sessão expirada; entre novamente",
+  "69a319d61b657211": "CLI oficial agy não encontrada",
+  "d8bdf0cfafe03786": "Tempo esgotado ao verificar cota",
+  "806463a0ef786554": "Não foi possível ler a cota",
+  "62b631dcfa6722f2": "Clique em atualizar para ver a cota",
+  "0aacb150f99bdd98": [
+    "Concluídas (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
   ]
 }
