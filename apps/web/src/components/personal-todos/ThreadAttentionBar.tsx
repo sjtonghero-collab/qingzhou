@@ -120,7 +120,7 @@ export function ThreadAttentionBar(props: { readonly currentThreadRef: ScopedThr
   return (
     <div
       data-thread-attention-bar="true"
-      className="mx-1 mb-2 rounded-lg border border-warning/30 bg-muted/25 p-1.5"
+      className="mx-1 mb-2 rounded-lg border border-border/75 bg-muted/35 p-1.5"
     >
       <div className="mb-1 flex items-center justify-between px-1 text-3xs font-medium text-muted-foreground">
         <span>

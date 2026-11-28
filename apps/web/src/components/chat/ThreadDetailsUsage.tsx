@@ -9,7 +9,7 @@ import { type LimitPoolWindow, remainingPercent } from "@t3tools/shared/usageLim
 import { formatDuration, formatResetsIn, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
-import { ChevronRightIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronRightIcon, GaugeIcon, RefreshCwIcon } from "lucide-react";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { usePrimarySettings } from "../../hooks/useSettings";
@@ -313,7 +313,9 @@ type CompactQuotaRowModel =
       readonly label: string;
       readonly isCurrent: boolean;
       readonly fiveHourLeft: number | null;
+      readonly fiveHourResetsAt: string | null;
       readonly weeklyLeft: number | null;
+      readonly weeklyResetsAt: string | null;
       readonly instanceId: string;
       readonly entry: AntigravityQuotaEntry | undefined;
       readonly refreshing: boolean;
@@ -325,7 +327,9 @@ type CompactQuotaRowModel =
       readonly label: string;
       readonly isCurrent: boolean;
       readonly fiveHourLeft: number | null;
+      readonly fiveHourResetsAt: string | null;
       readonly weeklyLeft: number | null;
+      readonly weeklyResetsAt: string | null;
       readonly windows: ReadonlyArray<LimitPoolWindow>;
     }
   | {
@@ -334,9 +338,44 @@ type CompactQuotaRowModel =
       readonly label: string;
       readonly isCurrent: boolean;
       readonly fiveHourLeft: number | null;
+      readonly fiveHourResetsAt: string | null;
       readonly weeklyLeft: number | null;
+      readonly weeklyResetsAt: string | null;
       readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
     };
+
+function CompactResetCountdown({
+  resetsAt,
+  now,
+}: {
+  readonly resetsAt: string | null;
+  readonly now: number;
+}) {
+  const gt = useGT();
+  if (!resetsAt) return null;
+  const parsed = Date.parse(resetsAt);
+  if (!Number.isFinite(parsed) || parsed <= now) return null;
+  const remainingMs = parsed - now;
+  const totalMinutes = Math.max(1, Math.ceil(remainingMs / 60_000));
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  let label: string;
+  if (days > 0) {
+    label = gt("{days}d", { days });
+  } else if (hours > 0 && minutes > 0) {
+    label = `${hours}h${minutes}m`;
+  } else if (hours > 0) {
+    label = `${hours}h`;
+  } else {
+    label = `${minutes}m`;
+  }
+  return (
+    <span className="font-mono text-3xs leading-tight font-normal text-muted-foreground tabular-nums">
+      {label}
+    </span>
+  );
+}
 
 function CompactQuotaRow({
   row,
@@ -349,44 +388,65 @@ function CompactQuotaRow({
   const fiveHourTone = limitTone(row.fiveHourLeft);
   const weeklyTone = limitTone(row.weeklyLeft);
   const hasError = row.kind === "antigravity" && Boolean(row.errorReason);
+  const queriedClock =
+    row.kind === "antigravity" && row.entry ? formatQueriedClock(row.entry.queriedAt) : null;
+  const accountSubLabel =
+    row.kind === "antigravity"
+      ? row.refreshing
+        ? gt("Checking…")
+        : queriedClock
+          ? gt("Checked {time}", { time: queriedClock })
+          : gt("Not checked")
+      : gt("Auto");
 
   const rowInner = (
     <>
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className="flex min-w-0 items-start gap-1.5">
         <span
           aria-hidden="true"
           className={cn(
-            "size-1.5 shrink-0 rounded-full",
+            "mt-1 size-1.5 shrink-0 rounded-full",
             hasError ? "bg-warning" : row.isCurrent ? "bg-info" : "bg-muted-foreground/45",
           )}
         />
-        <span className="truncate text-xs font-medium text-foreground/90">{row.label}</span>
+        <span className="flex min-w-0 flex-col leading-tight">
+          <span className="truncate text-xs font-medium text-foreground/90">{row.label}</span>
+          <span className="truncate font-mono text-3xs text-muted-foreground tabular-nums">
+            {accountSubLabel}
+          </span>
+        </span>
       </span>
-      <span
-        className={cn(
-          "text-end font-mono text-xs font-semibold tabular-nums",
-          fiveHourTone === "error"
-            ? "text-error-foreground"
-            : fiveHourTone === "warning"
-              ? "text-warning-foreground"
-              : row.fiveHourLeft === null
-                ? "text-muted-foreground"
-                : "text-foreground/90",
-        )}
-      >
-        {row.fiveHourLeft !== null ? `${row.fiveHourLeft}%` : "-"}
+      <span className="flex flex-col items-end leading-tight">
+        <span
+          className={cn(
+            "font-mono text-xs font-semibold tabular-nums",
+            fiveHourTone === "error"
+              ? "text-error-foreground"
+              : fiveHourTone === "warning"
+                ? "text-warning-foreground"
+                : row.fiveHourLeft === null
+                  ? "text-muted-foreground"
+                  : "text-foreground/90",
+          )}
+        >
+          {row.fiveHourLeft !== null ? `${row.fiveHourLeft}%` : "-"}
+        </span>
+        <CompactResetCountdown resetsAt={row.fiveHourResetsAt} now={now} />
       </span>
-      <span
-        className={cn(
-          "text-end font-mono text-xs tabular-nums",
-          weeklyTone === "error"
-            ? "text-error-foreground"
-            : weeklyTone === "warning"
-              ? "text-warning-foreground"
-              : "text-muted-foreground",
-        )}
-      >
-        {row.weeklyLeft !== null ? `${row.weeklyLeft}%` : "-"}
+      <span className="flex flex-col items-end leading-tight">
+        <span
+          className={cn(
+            "font-mono text-xs tabular-nums",
+            weeklyTone === "error"
+              ? "text-error-foreground"
+              : weeklyTone === "warning"
+                ? "text-warning-foreground"
+                : "text-muted-foreground",
+          )}
+        >
+          {row.weeklyLeft !== null ? `${row.weeklyLeft}%` : "-"}
+        </span>
+        <CompactResetCountdown resetsAt={row.weeklyResetsAt} now={now} />
       </span>
     </>
   );
@@ -395,7 +455,7 @@ function CompactQuotaRow({
     <div
       data-compact-quota-row={row.key}
       className={cn(
-        "grid h-6.5 grid-cols-[minmax(0,1fr)_2.5rem_2.5rem_1.25rem] items-center gap-1 rounded-md px-1.5 transition-colors",
+        "grid min-h-9 grid-cols-[minmax(0,1fr)_3.25rem_2.75rem_1.25rem] items-center gap-1 rounded-md px-1.5 py-1 transition-colors",
         row.isCurrent ? "bg-info/10" : "hover:bg-muted/45",
       )}
     >
@@ -509,7 +569,9 @@ export function ThreadDetailsUsage({
       label: providerDisplayLabel(provider),
       isCurrent: provider.instanceId === providerInstanceId,
       fiveHourLeft: fiveHour ? fiveHour.remainingPercent : null,
+      fiveHourResetsAt: fiveHour?.resetsAt ?? null,
       weeklyLeft: weekly ? weekly.remainingPercent : null,
+      weeklyResetsAt: weekly?.resetsAt ?? null,
       instanceId: id,
       entry,
       refreshing: antigravitySnapshot.refreshingIds.has(id),
@@ -539,7 +601,13 @@ export function ThreadDetailsUsage({
         label,
         isCurrent,
         fiveHourLeft: session ? session.remainingPercent : null,
+        fiveHourResetsAt: session
+          ? (nextPoolReset(session, now)?.member.window.resetsAt ?? null)
+          : null,
         weeklyLeft: weekly ? weekly.remainingPercent : null,
+        weeklyResetsAt: weekly
+          ? (nextPoolReset(weekly, now)?.member.window.resetsAt ?? null)
+          : null,
         windows: resolved.windows,
       });
       continue;
@@ -561,7 +629,9 @@ export function ThreadDetailsUsage({
       label,
       isCurrent,
       fiveHourLeft: session ? remainingPercent(session) : null,
+      fiveHourResetsAt: session?.resetsAt ?? null,
       weeklyLeft: weekly ? remainingPercent(weekly) : null,
+      weeklyResetsAt: weekly?.resetsAt ?? null,
       windows,
     });
   }
@@ -602,6 +672,7 @@ export function ThreadDetailsUsage({
     <ThreadDetailsSection
       headingId="thread-details-usage-heading"
       title={gt("Usage limits")}
+      icon={<GaugeIcon className="size-3" />}
       actions={
         <Link
           to="/usage"
@@ -611,8 +682,8 @@ export function ThreadDetailsUsage({
         </Link>
       }
     >
-      <div className="flex flex-col gap-0.5 px-1 text-xs">
-        <div className="grid grid-cols-[minmax(0,1fr)_2.5rem_2.5rem_1.25rem] items-center gap-1 px-1.5 pb-0.5 text-3xs font-medium text-muted-foreground/75 select-none">
+      <div className="flex flex-col px-0.5 text-xs">
+        <div className="grid grid-cols-[minmax(0,1fr)_3.25rem_2.75rem_1.25rem] items-center gap-1 px-1.5 pb-1 text-3xs font-medium text-muted-foreground/75 select-none">
           <span>
             <T>Account</T>
           </span>
@@ -624,9 +695,11 @@ export function ThreadDetailsUsage({
           </span>
           <span />
         </div>
-        {visibleRows.map((row) => (
-          <CompactQuotaRow key={row.key} row={row} now={now} />
-        ))}
+        <div className="divide-y divide-dashed divide-border/55">
+          {visibleRows.map((row) => (
+            <CompactQuotaRow key={row.key} row={row} now={now} />
+          ))}
+        </div>
         {hiddenCount > 0 || (showAllRows && allRows.length > MAX_COLLAPSED_QUOTA_ROWS) ? (
           <button
             type="button"

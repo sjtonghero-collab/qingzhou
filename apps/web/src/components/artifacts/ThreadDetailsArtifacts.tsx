@@ -712,6 +712,7 @@ export function ThreadDetailsArtifactsView(props: ThreadDetailsArtifactsViewProp
     <ThreadDetailsSection
       headingId="thread-details-artifacts"
       title={gt("Artifacts")}
+      icon={<LayersIcon className="size-3" />}
       actions={
         <div className="flex items-center gap-1">
           {hasMultipleTurns && latestTurnArtifacts.totalCount > 0 ? (

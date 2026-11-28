@@ -1,6 +1,10 @@
 import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
+vi.mock("../../hooks/useNowMinute", () => ({
+  useNowMinute: () => "2026-11-28T05:30",
+}));
+
 import { render } from "../../../test/render";
 import {
   __resetAntigravityQuotaStoreForTests,
@@ -56,12 +60,12 @@ function installAntigravityQuotaApiMock(
               {
                 window: "5h",
                 remainingPercent: instanceId === "antigravity" ? 76 : 38,
-                resetsAt: "2026-11-28T08:00:00.000Z",
+                resetsAt: "2026-11-28T07:45:00.000Z",
               },
               {
                 window: "weekly",
                 remainingPercent: instanceId === "antigravity" ? 94 : 82,
-                resetsAt: "2026-12-03T00:00:00.000Z",
+                resetsAt: "2026-12-02T06:30:00.000Z",
               },
             ],
           },
@@ -105,8 +109,20 @@ it("displays both Antigravity accounts alongside official providers in a compact
     usageLimits: {
       checkedAt: "2026-11-28T05:00:00.000Z",
       windows: [
-        { id: "5h", kind: "session", label: "5h", usedPercent: 28 },
-        { id: "wk", kind: "weekly", label: "Weekly", usedPercent: 11 },
+        {
+          id: "5h",
+          kind: "session",
+          label: "5h",
+          usedPercent: 28,
+          resetsAt: "2026-11-28T08:35:00.000Z",
+        },
+        {
+          id: "wk",
+          kind: "weekly",
+          label: "Weekly",
+          usedPercent: 11,
+          resetsAt: "2026-12-03T06:30:00.000Z",
+        },
       ],
     },
   };
@@ -126,6 +142,9 @@ it("displays both Antigravity accounts alongside official providers in a compact
   await expect.element(screen.getByText("Codex")).toBeVisible();
   await expect.element(screen.getByText("72%")).toBeVisible();
   await expect.element(screen.getByText("89%")).toBeVisible();
+  await expect.element(screen.getByText("Not checked").first()).toBeVisible();
+  await expect.element(screen.getByText("3h5m")).toBeVisible();
+  await expect.element(screen.getByText("5d")).toBeVisible();
   expect(api.refreshedIds).toEqual([]);
 
   await screen.getByRole("button", { name: "Refresh Antigravity大号 quota" }).click();
@@ -134,6 +153,9 @@ it("displays both Antigravity accounts alongside official providers in a compact
   });
   await expect.element(screen.getByText("76%")).toBeVisible();
   await expect.element(screen.getByText("94%")).toBeVisible();
+  await expect.element(screen.getByText(/Checked \d\d:\d\d/)).toBeVisible();
+  await expect.element(screen.getByText("2h15m")).toBeVisible();
+  await expect.element(screen.getByText("4d")).toBeVisible();
   await expect.element(screen.getByText("38%")).not.toBeInTheDocument();
 
   await screen.getByRole("button", { name: "Refresh Antigravity小号 quota" }).click();

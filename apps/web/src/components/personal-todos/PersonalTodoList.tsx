@@ -1,7 +1,7 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { cn, randomUUID } from "~/lib/utils";
 import { useGT, T, Var } from "gt-react";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -88,6 +88,8 @@ interface PersonalTodoListProps {
   inline?: boolean;
   linkCurrentThread?: boolean;
   source?: { title: string; href: string };
+  /** Optional content rendered right below the inline card header (e.g. attention threads). */
+  topSlot?: ReactNode;
 }
 
 export function PersonalTodoList({
@@ -96,6 +98,7 @@ export function PersonalTodoList({
   defaultProject,
   linkCurrentThread,
   source,
+  topSlot,
 }: PersonalTodoListProps) {
   const gt = useGT();
   const router = useRouter({ warn: false });
@@ -507,21 +510,26 @@ export function PersonalTodoList({
 
   if (inline) {
     return (
-      <details open className="group/todo px-0.5">
-        <summary className="mb-1.5 flex cursor-pointer list-none items-center justify-between px-2 py-0.5 text-2xs font-medium text-muted-foreground select-none hover:text-foreground [&::-webkit-details-marker]:hidden">
-          <span className="inline-flex items-center gap-1">
-            <ChevronRightIcon
+      <div className="px-0.5">
+        <div className="mb-1.5 flex min-h-7 items-center justify-between gap-2 border-b border-border/50 px-1.5 pb-1.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
               aria-hidden="true"
-              className="size-3 transition-transform group-open/todo:rotate-90"
-            />
-            <span>{scopeLabel}</span>
+              className="inline-flex size-4.5 shrink-0 items-center justify-center rounded-md bg-muted/85 text-foreground/65"
+            >
+              <ListTodoIcon className="size-3" />
+            </span>
+            <h3 className="min-w-0 truncate text-xs font-semibold text-foreground/90 select-none">
+              {scopeLabel}
+            </h3>
           </span>
           {totalCount > 0 ? (
             <TodoProgressRing completed={completedCount} total={totalCount} />
           ) : null}
-        </summary>
+        </div>
+        {topSlot}
         {content}
-      </details>
+      </div>
     );
   }
 

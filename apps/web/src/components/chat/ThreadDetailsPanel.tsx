@@ -206,7 +206,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="group/details-items">
+            <div className="group/details-items flex flex-col gap-2 bg-muted/45 p-2 dark:bg-muted/20">
               {show.environment || show.openIn || show.scripts ? (
                 <ThreadDetailsSection
                   headingId="thread-details-workspace-heading"
@@ -347,7 +347,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   showHeading={false}
                 >
                   <div>
-                    <ThreadAttentionBar currentThreadRef={activeThreadRef} />
                     <PersonalTodoList
                       defaultProject={
                         project
@@ -359,6 +358,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                       }
                       inline
                       linkCurrentThread={props.isServerThread}
+                      topSlot={<ThreadAttentionBar currentThreadRef={activeThreadRef} />}
                     />
                   </div>
                 </ThreadDetailsSection>
