@@ -29,6 +29,8 @@ import {
 } from "../../test/fakeEnvironment";
 import { act, render } from "../../test/render";
 
+const conversation = page.getByRole("region", { name: "Conversation", exact: true });
+
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
@@ -96,7 +98,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
@@ -147,7 +149,7 @@ it("drops the compact offer on a cold Claude thread while /clear is armed", asyn
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
   const chip = page.getByRole("button", { name: "Compact 250k tokens of history before sending" });
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(chip).toBeVisible();
@@ -182,7 +184,7 @@ it("/compact stays in the slash menu while a turn runs, since a typed command qu
   );
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
-  await expect.element(page.getByText(`Answer 1 for ${history.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 1 for ${history.id}.`)).toBeVisible();
   const compact = page.getByRole("option", { name: /^\/compact/ });
 
   await userEvent.type(page.getByTestId("composer-editor"), "/compact");

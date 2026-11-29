@@ -58,6 +58,8 @@ import {
 } from "../../test/fakeEnvironment";
 import { act, fakeTimers, render } from "../../test/render";
 
+const conversation = page.getByRole("region", { name: "Conversation", exact: true });
+
 const PNG = Uint8Array.from(
   atob(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
@@ -367,7 +369,7 @@ it("a machine chip stashed in one thread restores with its machine in another", 
   expect(usePromptStashStore.getState().entries).toHaveLength(1);
 
   await router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
-  await expect.element(page.getByText("Answer 0 for thread-stash-restore.")).toBeVisible();
+  await expect.element(conversation.getByText("Answer 0 for thread-stash-restore.")).toBeVisible();
   await pressStashShortcut();
 
   await vi.waitFor(() => expect(editor.element().textContent).toContain("Deploy on"));
@@ -417,7 +419,9 @@ it("a question that opens while a stashed file is checked keeps a machine stash"
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText("Answer 0 for thread-stash-late-question.")).toBeVisible();
+  await expect
+    .element(conversation.getByText("Answer 0 for thread-stash-late-question."))
+    .toBeVisible();
   await userEvent.click(page.getByRole("button", { name: /^Stashed prompts/ }));
   await userEvent.click(page.getByRole("button", { name: /^Restore stashed prompt/ }));
 
@@ -583,7 +587,9 @@ it.each(["new", "existing"] as const)(
     await userEvent.keyboard("{Enter}");
     await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
     await router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
-    await expect.element(page.getByText(`Answer 0 for upload-wait-other-${kind}.`)).toBeVisible();
+    await expect
+      .element(conversation.getByText(`Answer 0 for upload-wait-other-${kind}.`))
+      .toBeVisible();
 
     compressed.resolve();
     await vi.waitFor(() => {
@@ -621,7 +627,7 @@ it("a file picked after the phone composer collapses still attaches", async () =
   });
   using _uploads = acceptAttachmentUploads();
   const editor = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   await userEvent.click(editor);
   await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
   const input = document.querySelector<HTMLInputElement>(
@@ -684,7 +690,7 @@ it("retains each thread's diff selection when returning from another thread or S
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${a.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${a.id}.`)).toBeVisible();
   await act(() => useDiffPanelStore.getState().selectGitScope(aRef, "unstaged"));
 
   await act(() =>
@@ -693,7 +699,7 @@ it("retains each thread's diff selection when returning from another thread or S
       params: { environmentId: ENVIRONMENT_ID, threadId: b.id },
     }),
   );
-  await expect.element(page.getByText(`Answer 0 for ${b.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${b.id}.`)).toBeVisible();
   expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, bRef)).toEqual({
     kind: "branch",
     baseRef: "origin/release",
@@ -704,7 +710,7 @@ it("retains each thread's diff selection when returning from another thread or S
       params: { environmentId: ENVIRONMENT_ID, threadId: a.id },
     }),
   );
-  await expect.element(page.getByText(`Answer 0 for ${a.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${a.id}.`)).toBeVisible();
   expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, aRef)).toEqual({
     kind: "unstaged",
   });
@@ -720,7 +726,7 @@ it("retains each thread's diff selection when returning from another thread or S
       params: { environmentId: ENVIRONMENT_ID, threadId: a.id },
     }),
   );
-  await expect.element(page.getByText(`Answer 0 for ${a.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${a.id}.`)).toBeVisible();
   expect(
     selectThreadDiffPanelSelection(useDiffPanelStore.getState().byThreadKey, aRef),
   ).toMatchObject({
@@ -781,7 +787,7 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
 
   const editor = page.getByTestId("composer-editor");
   await userEvent.click(editor);
@@ -851,7 +857,7 @@ it("opening a thread or returning to the window on a touch tablet does not focus
     router: false,
   });
   const composer = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${first.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${first.id}.`)).toBeVisible();
 
   // Fake frames hold the next thread entry's focus frame until the test advances it.
   using _timers = fakeTimers();
@@ -861,7 +867,7 @@ it("opening a thread or returning to the window on a touch tablet does not focus
       params: { environmentId: ENVIRONMENT_ID, threadId: second.id },
     }),
   );
-  await expect.element(page.getByText(`Answer 0 for ${second.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${second.id}.`)).toBeVisible();
   vi.advanceTimersToNextFrame();
   // Focusing the editor raises the on-screen keyboard, which shrinks the page on iPadOS.
   expect(document.activeElement).not.toBe(composer.element());
@@ -914,7 +920,7 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
     );
     items.push(update);
     await act(() => emitThreadEvent(updated.id, { type: "turn-item.updated", payload: update }));
-    await expect.element(page.getByText(`Update ${round}.`)).toBeVisible();
+    await expect.element(conversation.getByText(`Update ${round}.`)).toBeVisible();
     shown.push(new WeakRef(appAtomRegistry.get(structureAtom)!.projection));
     await open(other.id, "Answer 2 for other.");
   }
@@ -1120,7 +1126,7 @@ it("/feedback with a pending reply runs as feedback and keeps the reply when the
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   await page.getByRole("button", { name: "Reply to this response" }).first().click();
   const replyBar = page.getByText("Replying to", { exact: true });
   await expect.element(replyBar).toBeVisible();
@@ -1164,7 +1170,7 @@ it("/side sends the draft's attachments and context, and keeps them when it does
     router: false,
   });
   using _uploads = acceptAttachmentUploads();
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
 
   const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
   const image = page.getByRole("img", { name: "shot.png" });
@@ -1343,7 +1349,7 @@ async function renderRunningThread(name: string) {
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(conversation.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   const running = { ...thread.runs[0]!, status: "running" as const, completedAt: null };
   await act(() => emitThreadEvent(thread.id, { type: "run.updated", payload: running }));
   await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();

@@ -20,6 +20,8 @@ import {
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 
+const conversation = page.getByRole("region", { name: "Conversation", exact: true });
+
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
@@ -60,7 +62,7 @@ it("a model picked for an existing thread reaches the server before any message 
     // AppRoot brings its own router.
     router: false,
   });
-  await expect.element(page.getByText("Answer 0 for thread-model-pick.")).toBeVisible();
+  await expect.element(conversation.getByText("Answer 0 for thread-model-pick.")).toBeVisible();
 
   const modelSets = () =>
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
@@ -79,7 +81,7 @@ it("a model picked for an existing thread reaches the server before any message 
   // A thread stored under an alias keeps its options when its canonical model is picked.
   await userEvent.keyboard("{Escape}");
   await router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
-  await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
+  await expect.element(conversation.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
   await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
   await page.getByRole("option", { name: /GPT-5\.4/ }).click();
   await vi.waitFor(() =>

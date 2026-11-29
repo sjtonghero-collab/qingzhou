@@ -125,8 +125,10 @@ export function makeComposerMentionDragHandlers(
       if (!claim(event)) {
         return;
       }
-      // Tree drags allow only "move"; other drop effects cancel delivery.
-      event.dataTransfer.dropEffect = "move";
+      // Match the source's allowed effect so the browser delivers the drop.
+      event.dataTransfer.dropEffect = event.dataTransfer.types.includes(COMPOSER_TODO_DRAG_TYPE)
+        ? "copy"
+        : "move";
       host.setDragActive(true);
     },
     onDrop(event) {

@@ -92,6 +92,7 @@ describe("makeComposerMentionDragHandlers", () => {
       mention: todoPayload,
     });
     handlers.onDragOver(event);
+    expect(event.dataTransfer.dropEffect).toBe("copy");
     handlers.onDrop(event);
 
     expect(calls).toContain("preventDefault");

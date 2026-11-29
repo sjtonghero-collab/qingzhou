@@ -230,9 +230,7 @@ export function PersonalTodoList({
           >
             <GripVerticalIcon className="pointer-events-none size-3" />
           </span>
-        ) : (
-          <span aria-hidden="true" className="size-3 shrink-0" />
-        )}
+        ) : null}
         <label className="relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center">
           <input
             aria-label={todo.title}
