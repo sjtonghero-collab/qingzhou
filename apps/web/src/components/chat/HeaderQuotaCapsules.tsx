@@ -543,9 +543,6 @@ export function HeaderQuotaCapsules({
     <div data-header-quota-capsules="true" className="shrink-0 [-webkit-app-region:no-drag]">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
-          openOnHover
-          delay={120}
-          closeDelay={180}
           aria-label={gt("Quota and resets")}
           render={
             <button

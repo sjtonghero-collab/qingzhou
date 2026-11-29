@@ -214,7 +214,7 @@ it("renders 5h capsules in the header and shows both Gemini and Claude pools wit
   expect(api.refreshedIds).toEqual([]);
 
   // Open the popover and confirm both Gemini & Claude pools render directly.
-  await screen.getByRole("button", { name: "Quota and resets" }).hover();
+  await screen.getByRole("button", { name: "Quota and resets" }).click();
   await expect.element(page.getByText("Quota & resets")).toBeVisible();
   await expect.element(page.getByText("Antigravity大号")).toBeVisible();
   await expect.element(page.getByText("Antigravity小号")).toBeVisible();
@@ -257,7 +257,7 @@ it("shows Claude only for a provider with readable usage windows", async () => {
   );
   await expect.element(screen.getByText("Claude", { exact: true })).toBeVisible();
   await expect.element(screen.getByText("88%")).toBeVisible();
-  await screen.getByRole("button", { name: "Quota and resets" }).hover();
+  await screen.getByRole("button", { name: "Quota and resets" }).click();
   await expect.element(page.getByText("Sonnet")).toBeVisible();
   await expect.element(page.getByText("70%")).toBeVisible();
 });

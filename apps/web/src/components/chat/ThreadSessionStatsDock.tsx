@@ -59,7 +59,7 @@ export function ThreadSessionStatsDock({
         >
           <PopoverTrigger
             openOnHover
-            delay={120}
+            delay={200}
             closeDelay={150}
             data-session-stats-trigger="overview"
             render={
@@ -206,7 +206,7 @@ export function ThreadSessionStatsDock({
             >
               <PopoverTrigger
                 openOnHover
-                delay={120}
+                delay={200}
                 closeDelay={150}
                 data-session-stats-trigger="tokens"
                 render={
