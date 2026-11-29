@@ -296,7 +296,7 @@ it("hides project badge and conversation link while keeping drag-to-chat payload
   );
 });
 
-it("shows sort handles for eligible siblings and saves the order when a handle is dragged", async () => {
+it("saves the order when a row is dragged onto a sibling and provides a composer payload", async () => {
   const todos = ["First", "Second"].map((title) => ({
     id: title,
     title,
@@ -313,16 +313,12 @@ it("shows sort handles for eligible siblings and saves the order when a handle i
   const first = await screen.getByRole("checkbox", { name: "First" }).element();
   const second = await screen.getByRole("checkbox", { name: "Second" }).element();
   const target = first.closest('[draggable="true"]')!;
-  const source = second.closest('[draggable="true"]')!.querySelector("[data-todo-sort-handle]");
-  const child = await screen.getByRole("checkbox", { name: "Only child" }).element();
-  expect(child.closest('[draggable="true"]')?.querySelector("[data-todo-sort-handle]")).toBeNull();
-  expect(target.querySelector("[data-todo-sort-handle]")).not.toBeNull();
-  expect(source).not.toBeNull();
+  const source = second.closest('[draggable="true"]')!;
   const dataTransfer = new DataTransfer();
   const clientY = Math.ceil(target.getBoundingClientRect().top);
 
   for (const [element, event] of [
-    [source!, "dragstart"],
+    [source, "dragstart"],
     [target, "dragover"],
     [target, "drop"],
   ] as const) {
@@ -330,7 +326,7 @@ it("shows sort handles for eligible siblings and saves the order when a handle i
       new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer, clientY }),
     );
   }
-  expect(dataTransfer.getData(COMPOSER_TODO_DRAG_TYPE)).toBe("");
+  expect(dataTransfer.getData(COMPOSER_TODO_DRAG_TYPE)).toBe("Second");
   await vi.waitFor(() =>
     expect(api.getServerTodos().map((todo) => todo.id)).toEqual(["Second", "First", "child"]),
   );
@@ -549,6 +545,15 @@ it("auto-collapses completed top-level todos in inline mode and expands them on 
       threadUrl: null,
       completed: true,
     },
+    {
+      id: "pending-child",
+      parentId: "done-1",
+      title: "Pending subtask",
+      projectKey: "local:ledger",
+      projectName: "Ledger",
+      threadUrl: null,
+      completed: false,
+    },
   ]);
 
   await using screen = await render(
@@ -562,9 +567,11 @@ it("auto-collapses completed top-level todos in inline mode and expands them on 
 
   const toggle = screen.getByRole("button", { name: /Completed \(1\)/ });
   await expect.element(toggle).toBeVisible();
+  await expect.element(screen.getByText("1 to do", { exact: true })).toBeVisible();
   await toggle.click();
 
   await expect.element(screen.getByRole("checkbox", { name: /Finished task/ })).toBeChecked();
+  await expect.element(screen.getByText("2 to do", { exact: true })).toBeVisible();
 });
 
 it("pastes an image-only to-do and restores the attachment from the server", async () => {

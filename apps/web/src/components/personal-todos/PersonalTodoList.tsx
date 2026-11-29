@@ -7,7 +7,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  GripVerticalIcon,
   ListTodoIcon,
   PlusIcon,
   XIcon,
@@ -108,7 +107,12 @@ export function PersonalTodoList({
   const topLevelTodos = rowsByParent.get(undefined) ?? [];
   const activeTopTodos = inline ? topLevelTodos.filter((todo) => !todo.completed) : topLevelTodos;
   const completedTopTodos = inline ? topLevelTodos.filter((todo) => todo.completed) : [];
-  const remainingCount = visibleTodos.filter((todo) => !todo.completed).length;
+  const displayedTopTodos = showCompleted
+    ? [...activeTopTodos, ...completedTopTodos]
+    : activeTopTodos;
+  const remainingCount = displayedTopTodos
+    .flatMap((todo) => [todo, ...(rowsByParent.get(todo.id) ?? [])])
+    .filter((todo) => !todo.completed).length;
 
   function canReorderOnto(dragging: PersonalTodo, target: PersonalTodo) {
     return (
@@ -151,7 +155,7 @@ export function PersonalTodoList({
 
   function renderRow(todo: PersonalTodo) {
     const isEditingRow = editing?.id === todo.id;
-    const showSortHandle =
+    const canSort =
       !isEditingRow &&
       rowsByParent
         .get(todo.parentId)
@@ -163,18 +167,29 @@ export function PersonalTodoList({
       ? (rowsByParent.get(todo.id) ?? []).filter((child) => !child.completed)
       : [];
     const dragText = formatPersonalTodoDragText(todo, incompleteSubtasks);
+    const canDrag = !isEditingRow && (canSort || dragText.length > 0);
 
     return (
       <div
-        draggable={!isEditingRow && dragText.length > 0}
+        draggable={canDrag}
         onDragStart={(event) => {
-          if (isEditingRow || dragText.length === 0) {
+          if (!canDrag) {
             event.preventDefault();
             return;
           }
-          event.dataTransfer.effectAllowed = "copy";
-          event.dataTransfer.setData(COMPOSER_TODO_DRAG_TYPE, dragText);
-          event.dataTransfer.setData("text/plain", dragText);
+          event.dataTransfer.effectAllowed = canSort
+            ? dragText.length > 0
+              ? "copyMove"
+              : "move"
+            : "copy";
+          if (canSort) {
+            draggingTodoRef.current = todo;
+            event.dataTransfer.setData("application/x-qingzhou-todo-sort", todo.id);
+          }
+          if (dragText.length > 0) {
+            event.dataTransfer.setData(COMPOSER_TODO_DRAG_TYPE, dragText);
+            event.dataTransfer.setData("text/plain", dragText);
+          }
         }}
         onDragEnd={() => {
           draggingTodoRef.current = null;
@@ -207,7 +222,7 @@ export function PersonalTodoList({
         }}
         className={cn(
           "group flex items-center gap-1.5 rounded-md px-1 py-1 transition-opacity duration-300 hover:bg-muted/45",
-          !isEditingRow && dragText.length > 0 && "cursor-grab active:cursor-grabbing",
+          canDrag && "cursor-grab active:cursor-grabbing",
           isCompleting && "opacity-55",
           dropPosition &&
             "relative before:pointer-events-none before:absolute before:inset-x-1 before:h-0.5 before:rounded-full before:bg-primary",
@@ -215,22 +230,6 @@ export function PersonalTodoList({
           dropPosition === "after" && "before:-bottom-px",
         )}
       >
-        {showSortHandle ? (
-          <span
-            aria-hidden="true"
-            data-todo-sort-handle
-            draggable
-            onDragStart={(event) => {
-              event.stopPropagation();
-              event.dataTransfer.effectAllowed = "move";
-              event.dataTransfer.setData("application/x-qingzhou-todo-sort", todo.id);
-              draggingTodoRef.current = todo;
-            }}
-            className="inline-flex size-3 shrink-0 cursor-grab text-muted-foreground/45 transition-colors hover:text-muted-foreground active:cursor-grabbing"
-          >
-            <GripVerticalIcon className="pointer-events-none size-3" />
-          </span>
-        ) : null}
         <label className="relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center">
           <input
             aria-label={todo.title}
