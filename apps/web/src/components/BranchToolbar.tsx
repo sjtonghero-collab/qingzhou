@@ -870,13 +870,12 @@ export const BranchToolbar = memo(function BranchToolbar({
           ) : null}
         </div>
       ) : center ? (
-        <div aria-hidden="true" className="hidden flex-1 @3xl/composer-surface:block" />
+        <div aria-hidden="true" className="hidden flex-1 @xl/composer-surface:block" />
       ) : null}
       {center ? (
-        // Qingzhou: equal flex-1 sides keep the stats pill centered; narrow composers show it above instead.
         <div
           data-composer-context-center
-          className="hidden min-w-0 shrink justify-center @3xl/composer-surface:flex"
+          className="flex min-w-0 flex-1 justify-center @xl/composer-surface:flex-initial"
         >
           {center}
         </div>
@@ -910,7 +909,7 @@ export const BranchToolbar = memo(function BranchToolbar({
           ref={branchSelectorRef}
           className={cn(
             "min-w-0 justify-end @xl/composer-surface:ml-auto",
-            center ? "flex-initial @3xl/composer-surface:flex-1" : "flex-initial",
+            center ? "flex-initial @xl/composer-surface:flex-1" : "flex-initial",
           )}
           environmentId={environmentId}
           threadId={threadId}
@@ -926,7 +925,7 @@ export const BranchToolbar = memo(function BranchToolbar({
         />
       )}
       {center && !(showGitControls && showBranchControls) ? (
-        <div aria-hidden="true" className="hidden flex-1 @3xl/composer-surface:block" />
+        <div aria-hidden="true" className="hidden flex-1 @xl/composer-surface:block" />
       ) : null}
       {trailing}
     </ComposerSurface.ContextStrip>

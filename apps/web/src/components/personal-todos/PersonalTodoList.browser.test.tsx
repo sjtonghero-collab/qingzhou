@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import { COMPOSER_TODO_DRAG_TYPE } from "../chat/composerMentionDrag";
 import { PersonalTodoList } from "./PersonalTodoList";
 import { type PersonalTodo } from "./personalTodos";
@@ -294,6 +294,72 @@ it("hides project badge and conversation link while keeping drag-to-chat payload
   expect(dataTransfer.getData("text/plain")).toBe(
     "Reconcile monthly ledger\n- Check November returns",
   );
+});
+
+it("shows sort handles for eligible siblings and saves the order when a handle is dragged", async () => {
+  const todos = ["First", "Second"].map((title) => ({
+    id: title,
+    title,
+    projectKey: null,
+    projectName: null,
+    threadUrl: null,
+    completed: false,
+  }));
+  using api = installTodosApiMock([
+    ...todos,
+    { ...todos[0]!, id: "child", title: "Only child", parentId: "First" },
+  ]);
+  await using screen = await render(<PersonalTodoList inline />);
+  const first = await screen.getByRole("checkbox", { name: "First" }).element();
+  const second = await screen.getByRole("checkbox", { name: "Second" }).element();
+  const target = first.closest('[draggable="true"]')!;
+  const source = second.closest('[draggable="true"]')!.querySelector("[data-todo-sort-handle]");
+  const child = await screen.getByRole("checkbox", { name: "Only child" }).element();
+  expect(child.closest('[draggable="true"]')?.querySelector("[data-todo-sort-handle]")).toBeNull();
+  expect(target.querySelector("[data-todo-sort-handle]")).not.toBeNull();
+  expect(source).not.toBeNull();
+  const dataTransfer = new DataTransfer();
+  const clientY = Math.ceil(target.getBoundingClientRect().top);
+
+  for (const [element, event] of [
+    [source!, "dragstart"],
+    [target, "dragover"],
+    [target, "drop"],
+  ] as const) {
+    element.dispatchEvent(
+      new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer, clientY }),
+    );
+  }
+  expect(dataTransfer.getData(COMPOSER_TODO_DRAG_TYPE)).toBe("");
+  await vi.waitFor(() =>
+    expect(api.getServerTodos().map((todo) => todo.id)).toEqual(["Second", "First", "child"]),
+  );
+});
+
+it("cancels deferred completion when the user unchecks during the animation", async () => {
+  using api = installTodosApiMock([
+    {
+      id: "pending",
+      title: "Pending task",
+      projectKey: null,
+      projectName: null,
+      threadUrl: null,
+      completed: false,
+    },
+  ]);
+  await using screen = await render(<PersonalTodoList inline />);
+  const checkbox = (await screen
+    .getByRole("checkbox", { name: "Pending task" })
+    .element()) as HTMLInputElement;
+  await expect.element(screen.getByText("1 to do", { exact: true })).toBeVisible();
+
+  using _timers = fakeTimers();
+  await act(() => checkbox.click());
+  expect(checkbox.checked).toBe(true);
+  await act(() => checkbox.click());
+  await act(() => vi.advanceTimersByTimeAsync(320));
+  expect(checkbox.checked).toBe(false);
+  expect(api.requests.filter((request) => request.method === "PUT")).toEqual([]);
 });
 
 it("rolls back optimistic update and alerts when saving to /api/qingzhou/todos fails", async () => {

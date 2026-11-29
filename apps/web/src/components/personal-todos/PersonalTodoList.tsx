@@ -22,6 +22,7 @@ import {
   isTodoImage,
   listTodos,
   MAX_TODO_IMAGE_CHARS,
+  moveTodo,
   normalizeTodoThreadUrl,
   setTodoCompleted,
   type PersonalTodo,
@@ -33,51 +34,6 @@ import {
   refreshPersonalTodos,
   subscribePersonalTodos,
 } from "./personalTodosStore";
-
-function TodoProgressRing({
-  completed,
-  total,
-}: {
-  readonly completed: number;
-  readonly total: number;
-}) {
-  const ratio = total > 0 ? Math.max(0, Math.min(1, completed / total)) : 0;
-  const radius = 5;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - ratio);
-  return (
-    <span className="inline-flex items-center gap-1.5 font-mono text-2xs font-normal text-muted-foreground tabular-nums">
-      <svg aria-hidden="true" viewBox="0 0 14 14" className="size-3.5 -rotate-90">
-        <circle
-          cx="7"
-          cy="7"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.75"
-          className="text-foreground/15"
-        />
-        {completed > 0 ? (
-          <circle
-            cx="7"
-            cy="7"
-            r={radius}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            className="text-foreground/65 transition-[stroke-dashoffset] duration-200"
-          />
-        ) : null}
-      </svg>
-      <span>
-        {completed}/{total}
-      </span>
-    </span>
-  );
-}
 
 interface PersonalTodoListProps {
   project?: { key: string; name: string };
@@ -121,6 +77,13 @@ export function PersonalTodoList({
   const [submittingSubtask, setSubmittingSubtask] = useState(false);
   const submittingTodoRef = useRef(false);
   const submittingSubtaskRef = useRef(false);
+  const draggingTodoRef = useRef<PersonalTodo | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: "before" | "after";
+  } | null>(null);
+  const [completingIds, setCompletingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const completionTimers = useRef(new Map<string, number>());
 
   const visibleTodos = listTodos(snapshot.todos, project?.key ?? null);
   const readFailed = snapshot.error === "load";
@@ -145,11 +108,57 @@ export function PersonalTodoList({
   const topLevelTodos = rowsByParent.get(undefined) ?? [];
   const activeTopTodos = inline ? topLevelTodos.filter((todo) => !todo.completed) : topLevelTodos;
   const completedTopTodos = inline ? topLevelTodos.filter((todo) => todo.completed) : [];
-  const totalCount = visibleTodos.length;
-  const completedCount = visibleTodos.filter((todo) => todo.completed).length;
+  const remainingCount = visibleTodos.filter((todo) => !todo.completed).length;
+
+  function canReorderOnto(dragging: PersonalTodo, target: PersonalTodo) {
+    return (
+      dragging.id !== target.id &&
+      dragging.parentId === target.parentId &&
+      dragging.completed === target.completed
+    );
+  }
+
+  function toggleCompleted(todo: PersonalTodo, completed: boolean) {
+    const pending = completionTimers.current.get(todo.id);
+    function clearCompletion() {
+      completionTimers.current.delete(todo.id);
+      setCompletingIds((current) => {
+        const next = new Set(current);
+        next.delete(todo.id);
+        return next;
+      });
+    }
+
+    if (!completed) {
+      if (pending !== undefined) {
+        window.clearTimeout(pending);
+        clearCompletion();
+      }
+      if (todo.completed) void update((current) => setTodoCompleted(current, todo.id, false));
+      return;
+    }
+    if (pending !== undefined) return;
+    // Let the check and strike-through land before the row moves into "Completed".
+    setCompletingIds((current) => new Set(current).add(todo.id));
+    completionTimers.current.set(
+      todo.id,
+      window.setTimeout(() => {
+        clearCompletion();
+        void update((current) => setTodoCompleted(current, todo.id, true));
+      }, 320),
+    );
+  }
 
   function renderRow(todo: PersonalTodo) {
     const isEditingRow = editing?.id === todo.id;
+    const showSortHandle =
+      !isEditingRow &&
+      rowsByParent
+        .get(todo.parentId)
+        ?.some((sibling) => editing?.id !== sibling.id && canReorderOnto(todo, sibling));
+    const isCompleting = completingIds.has(todo.id);
+    const checked = todo.completed || isCompleting;
+    const dropPosition = dropTarget?.id === todo.id ? dropTarget.position : null;
     const incompleteSubtasks = !todo.parentId
       ? (rowsByParent.get(todo.id) ?? []).filter((child) => !child.completed)
       : [];
@@ -163,42 +172,93 @@ export function PersonalTodoList({
             event.preventDefault();
             return;
           }
-          event.dataTransfer.effectAllowed = "copyMove";
+          event.dataTransfer.effectAllowed = "copy";
           event.dataTransfer.setData(COMPOSER_TODO_DRAG_TYPE, dragText);
           event.dataTransfer.setData("text/plain", dragText);
         }}
+        onDragEnd={() => {
+          draggingTodoRef.current = null;
+          setDropTarget(null);
+        }}
+        onDragOver={(event) => {
+          const dragging = draggingTodoRef.current;
+          if (isEditingRow || !dragging || !canReorderOnto(dragging, todo)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          const rect = event.currentTarget.getBoundingClientRect();
+          const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+          if (dropTarget?.id !== todo.id || dropTarget.position !== position) {
+            setDropTarget({ id: todo.id, position });
+          }
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          if (dropTarget?.id === todo.id) setDropTarget(null);
+        }}
+        onDrop={(event) => {
+          const dragging = draggingTodoRef.current;
+          const rect = event.currentTarget.getBoundingClientRect();
+          const position = event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+          draggingTodoRef.current = null;
+          setDropTarget(null);
+          if (isEditingRow || !dragging || !canReorderOnto(dragging, todo)) return;
+          event.preventDefault();
+          void update((current) => moveTodo(current, dragging.id, todo.id, position));
+        }}
         className={cn(
-          "group flex items-center gap-1.5 rounded-md px-1 py-1 hover:bg-muted/45",
-          !isEditingRow && "cursor-grab active:cursor-grabbing",
+          "group flex items-center gap-1.5 rounded-md px-1 py-1 transition-opacity duration-300 hover:bg-muted/45",
+          !isEditingRow && dragText.length > 0 && "cursor-grab active:cursor-grabbing",
+          isCompleting && "opacity-55",
+          dropPosition &&
+            "relative before:pointer-events-none before:absolute before:inset-x-1 before:h-0.5 before:rounded-full before:bg-primary",
+          dropPosition === "before" && "before:-top-px",
+          dropPosition === "after" && "before:-bottom-px",
         )}
       >
-        <span
-          aria-hidden="true"
-          className="inline-flex shrink-0 text-muted-foreground/45 transition-colors group-hover:text-muted-foreground"
-        >
-          <GripVerticalIcon className="size-3" />
-        </span>
+        {showSortHandle ? (
+          <span
+            aria-hidden="true"
+            data-todo-sort-handle
+            draggable
+            onDragStart={(event) => {
+              event.stopPropagation();
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("application/x-qingzhou-todo-sort", todo.id);
+              draggingTodoRef.current = todo;
+            }}
+            className="inline-flex size-3 shrink-0 cursor-grab text-muted-foreground/45 transition-colors hover:text-muted-foreground active:cursor-grabbing"
+          >
+            <GripVerticalIcon className="pointer-events-none size-3" />
+          </span>
+        ) : (
+          <span aria-hidden="true" className="size-3 shrink-0" />
+        )}
         <label className="relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center">
           <input
             aria-label={todo.title}
             className="peer sr-only"
             type="checkbox"
-            checked={todo.completed}
-            onChange={(event) => {
-              const completed = event.currentTarget.checked;
-              void update((current) => setTodoCompleted(current, todo.id, completed));
-            }}
+            checked={checked}
+            onChange={(event) => toggleCompleted(todo, event.currentTarget.checked)}
           />
           <span
             aria-hidden="true"
             className={cn(
-              "inline-flex size-3.5 items-center justify-center rounded-full border transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring",
-              todo.completed
-                ? "border-foreground/25 bg-foreground/12 text-muted-foreground"
-                : "border-muted-foreground/65 bg-transparent group-hover:border-foreground/70",
+              "inline-flex size-3.5 items-center justify-center rounded-full border transition-colors duration-200 peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-ring",
+              isCompleting
+                ? "border-success bg-success text-white"
+                : todo.completed
+                  ? "border-foreground/25 bg-foreground/12 text-muted-foreground"
+                  : "border-muted-foreground/65 bg-transparent group-hover:border-foreground/70",
             )}
           >
-            {todo.completed ? <CheckIcon className="size-2.5" strokeWidth={2.5} /> : null}
+            <CheckIcon
+              className={cn(
+                "size-2.5 transition-[transform,opacity] duration-200",
+                checked ? "scale-100 opacity-100" : "scale-50 opacity-0",
+              )}
+              strokeWidth={2.5}
+            />
           </span>
         </label>
         <div className="min-w-0 flex-1">
@@ -261,8 +321,8 @@ export function PersonalTodoList({
             >
               <span
                 className={cn(
-                  "min-w-0 max-w-full [overflow-wrap:anywhere] text-xs leading-4 group-hover:text-foreground",
-                  todo.completed ? "text-muted-foreground/80 line-through" : "text-foreground/90",
+                  "min-w-0 max-w-full [overflow-wrap:anywhere] text-xs leading-4 transition-colors group-hover:text-foreground",
+                  checked ? "text-muted-foreground/80 line-through" : "text-foreground/90",
                 )}
               >
                 {todo.title}
@@ -540,8 +600,10 @@ export function PersonalTodoList({
               {scopeLabel}
             </h3>
           </span>
-          {totalCount > 0 ? (
-            <TodoProgressRing completed={completedCount} total={totalCount} />
+          {visibleTodos.length > 0 ? (
+            <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+              {gt("{count} to do", { count: remainingCount })}
+            </span>
           ) : null}
         </div>
         {topSlot}

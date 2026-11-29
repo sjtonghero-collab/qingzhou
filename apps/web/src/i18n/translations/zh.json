@@ -1,4 +1,5 @@
 {
+  "75263c924edfceb6": "{count} 项未完成",
   "6c6e16b9488f8b91": "滚动以阅读全部内容。",
   "035aab5e99159bd8": "{count, plural, other {… 中间的 {hidden} 个字符未显示。}} 文本结尾为：",
   "011b1ef726fa9928": "滚动每个部分以阅读全部内容。",
@@ -13359,7 +13360,7 @@
   "213efa5f0c0599e7": "清空标注",
   "781ae5c347724b4e": "顺手写句说明（可选）…",
   "29317736cc809cbd": "标注说明",
-  "4c7a29a29c8167ac": "{turns} turns · {steps} steps · {rate} tok/s",
+  "4c7a29a29c8167ac": "{turns} 轮 · {steps} 步 · {rate} tok/s",
   "6a627a126134cca3": "Gemini",
   "107a275bfcad0d72": "Claude",
   "bc236a3e18347053": "What's new compared to your current version",

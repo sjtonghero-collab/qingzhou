@@ -4077,13 +4077,8 @@ export default function ChatView(props: ChatViewProps) {
                           </div>
                         </ComposerSurface.Host>
                         <div className="min-h-0">
-                          {isServerThread && !isDraftHeroState ? (
-                            <ThreadSessionStatsDock
-                              projection={serverProjection}
-                              {...(showComposerContextStrip
-                                ? { className: "@3xl/composer-surface:hidden" }
-                                : {})}
-                            />
+                          {isServerThread && !isDraftHeroState && !showComposerContextStrip ? (
+                            <ThreadSessionStatsDock projection={serverProjection} />
                           ) : null}
                           <div
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}

@@ -66,7 +66,7 @@ export function ThreadSessionStatsDock({
               <button
                 type="button"
                 className={cn(
-                  "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 leading-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  "inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 leading-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                   overviewOpen
                     ? "bg-secondary text-foreground"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -196,7 +196,7 @@ export function ThreadSessionStatsDock({
 
         {tokens.hasTokens ? (
           <>
-            <span aria-hidden="true" className="h-3 w-px bg-border/80" />
+            <span aria-hidden="true" className="h-3 w-px shrink-0 bg-border/80" />
             <Popover
               open={tokensOpen}
               onOpenChange={(next) => {
@@ -213,7 +213,7 @@ export function ThreadSessionStatsDock({
                   <button
                     type="button"
                     className={cn(
-                      "inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 leading-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      "inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-0.5 leading-4 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                       tokensOpen
                         ? "bg-secondary text-foreground"
                         : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",

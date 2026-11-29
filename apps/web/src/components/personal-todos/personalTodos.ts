@@ -59,6 +59,22 @@ export function setTodoCompleted(todos: readonly PersonalTodo[], id: string, com
   return todos.map((todo) => (todo.id === id ? { ...todo, completed } : todo));
 }
 
+export function moveTodo(
+  todos: readonly PersonalTodo[],
+  id: string,
+  targetId: string,
+  position: "before" | "after",
+) {
+  if (id === targetId) return todos;
+  const moving = todos.find((todo) => todo.id === id);
+  if (!moving) return todos;
+  const rest = todos.filter((todo) => todo.id !== id);
+  const targetIndex = rest.findIndex((todo) => todo.id === targetId);
+  if (targetIndex < 0) return todos;
+  const insertAt = position === "before" ? targetIndex : targetIndex + 1;
+  return [...rest.slice(0, insertAt), moving, ...rest.slice(insertAt)];
+}
+
 export function normalizeTodoThreadUrl(raw: string | null): string | null {
   if (!raw) return null;
   const normalized = raw.startsWith("#/") ? raw.slice(1) : raw;
