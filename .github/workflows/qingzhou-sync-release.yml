@@ -700,6 +700,28 @@ jobs:
       actions: read
       issues: write
     steps:
+      - name: Notify T3 maintenance
+        shell: bash
+        env:
+          MAINTENANCE_WEBHOOK_URL: ${{ secrets.QINGZHOU_MAINTENANCE_WEBHOOK_URL }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$MAINTENANCE_WEBHOOK_URL" ]]; then
+            echo "::warning::Qingzhou maintenance webhook is not configured."
+            exit 0
+          fi
+
+          payload="$(jq -cn --arg repository "$GITHUB_REPOSITORY" \
+            --arg run_id "$GITHUB_RUN_ID" --arg head_sha "$HEAD_SHA" \
+            '{repository: $repository, run_id: $run_id, head_sha: $head_sha}')"
+
+          if ! curl --silent --fail --max-time 20 --output /dev/null \
+            --json "$payload" "$MAINTENANCE_WEBHOOK_URL"; then
+            echo "::warning::Could not deliver the Qingzhou failure to T3 maintenance."
+          fi
+
       - name: Record failed stage and next step
         shell: bash
         env:
