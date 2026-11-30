@@ -442,6 +442,9 @@ describe("Qingzhou workflow compliance", () => {
       NodePath.join(workflowsDir, "qingzhou-sync-release.yml"),
       "utf8",
     );
+    expect(workflowRaw).toContain(
+      'result_json="$(node scripts/qingzhou/check-upstream-release.mjs --fetch-upstream --github-output --force-nightly)"',
+    );
     expect(workflowRaw).not.toMatch(/blacksmith/i);
     expect(workflowRaw).not.toContain("--wsl-runtime");
     expect(workflowRaw).not.toContain("--signed");
@@ -483,7 +486,7 @@ describe("Qingzhou workflow compliance", () => {
     };
     const parsed = YAML.parse(workflowRaw);
 
-    expect(parsed.on.schedule).toEqual([{ cron: "17 */2 * * *" }]);
+    expect(parsed.on.schedule).toEqual([{ cron: "17,47 * * * *" }]);
     expect(parsed.on.workflow_dispatch.inputs.mode.default).toBe("sync_and_build");
     expect(parsed.on.workflow_dispatch.inputs.mode.options).toEqual([
       "sync_and_build",

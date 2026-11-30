@@ -2,8 +2,8 @@ name: Qingzhou Sync and Windows Release
 
 on:
   schedule:
-    # Check every 2 hours at minute 17 UTC (hits UTC 21:17 = CST 05:17 daily window).
-    - cron: "17 */2 * * *"
+    # Check twice an hour, away from the top-of-hour scheduling peak.
+    - cron: "17,47 * * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -71,12 +71,8 @@ jobs:
             exit 0
           fi
 
-          args=(--fetch-upstream --github-output)
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            args+=(--force-nightly)
-          fi
-
-          result_json="$(node scripts/qingzhou/check-upstream-release.mjs "${args[@]}")"
+          # Allow a new Nightly to sync at any hour.
+          result_json="$(node scripts/qingzhou/check-upstream-release.mjs --fetch-upstream --github-output --force-nightly)"
           printf '%s\n' "$result_json"
 
           should_sync="$(printf '%s' "$result_json" | jq -r '.shouldSync')"
